@@ -1536,7 +1536,7 @@
         <div class="modal-row">
           <div>
             <div class="modal-row-label">EMAIL</div>
-            <div class="modal-row-val">luck@infra-ops.dev</div>
+            <div class="modal-row-val">luckcrb@qq.com</div>
           </div>
           <button type="button" class="copy-btn" id="copyEmailBtn" data-i18n="copy_btn">复制</button>
         </div>
@@ -1866,7 +1866,7 @@ kubectl get helmchart -n kube-system gateway-api-crd -o yaml</pre>
       });
 
       copyEmailBtn.addEventListener("click", () => {
-        const email = "luck@infra-ops.dev";
+        const email = "luckcrb@qq.com";
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(email).then(() => {
             copyEmailBtn.textContent = translations[currentLang].copied_btn;
