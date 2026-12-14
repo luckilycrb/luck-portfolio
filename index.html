@@ -1710,24 +1710,6 @@ kubectl describe pod wrong-selector -n week01 | grep -A3 Events</pre>
             <p>Not just "it runs" — being able to explain why a taint-blocked pod stays Pending instead of Failed: the scheduler found no node, so the pod was never assigned. Evidence and YAMLs are in the portfolio repo.</p>` }
         },
         {
-          date: "2026.12.13",
-          zh: { cat: "故障排查", title: "gateway-api-crd 循环重启故障排查", html: `
-            <p>把 master 升级对齐 worker 版本后，kube-system 里的 helm-install-gateway-api-crd 开始每隔几秒重建一次，退出码还是 0，看起来像没事。</p>
-            <h4>定位</h4>
-            <p>看 Job 日志发现关键行：forceConflicts enabled when serverSideApply disabled。打包的 HelmChart 每次 apply 都冲突失败，但退出码掩盖了错误，控制器就一直重试，修订号涨到 167。</p>
-            <pre class="article-code">kubectl logs -n kube-system job/helm-install-gateway-api-crd
-kubectl get helmchart -n kube-system gateway-api-crd -o yaml</pre>
-            <h4>修复</h4>
-            <p>加 HelmChartConfig 把 forceConflicts 关掉，Job 立刻 Completed。中间删掉过一次配置，循环马上回来，证明修复有效。等 K3s 升到修复版（v1.37.4+）再移除这个 workaround。</p>
-            <p>教训：退出码 0 不等于成功，要看日志内容；控制器的重试会把小问题放大成刷屏。</p>` },
-          en: { cat: "Troubleshooting", title: "gateway-api-crd CrashLoop Troubleshooting", html: `
-            <p>After upgrading the master to match worker versions, helm-install-gateway-api-crd in kube-system started recreating every few seconds — with exit code 0.</p>
-            <h4>Root cause</h4>
-            <p>Job logs showed: forceConflicts enabled when serverSideApply disabled. Every apply conflicted, the exit code masked it, and the controller kept retrying up to revision 167.</p>
-            <h4>Fix</h4>
-            <p>A HelmChartConfig disabling forceConflicts made the Job complete immediately. Removing it brought the loop back, proving the fix. It stays until K3s v1.37.4+.</p>` }
-        },
-        {
           date: "2026.12.11",
           zh: { cat: "GPU 运维", title: "GPU 机房运维模拟器：110 个故障场景怎么做", html: `
             <p>只有一台笔记本，没有真实 GPU 服务器，所以我做了一个浏览器里跑的 GPU 机房运维模拟器练排障：40 个机柜、320 个节点、3D 机房、模拟终端。</p>
