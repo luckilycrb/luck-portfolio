@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>luck — GPU Infrastructure &amp; Kubernetes</title>
+  <meta name="description" content="luck 的 GPU 服务器运维与 Kubernetes 学习记录：K3s 集群实战、故障排查、GPU 机房运维模拟器。" />
+  <link rel="alternate" type="application/rss+xml" title="luck Blog RSS" href="rss.xml" />
   <style>
     :root {
       --bg: #f5f5f0;
@@ -22,6 +24,26 @@
       --nav-h: 72px;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
+
+
+    html[data-theme="dark"] {
+      --bg: #101010;
+      --bg-card: #f5f5f0;
+      --ink: #f0f0ea;
+      --ink-secondary: #b8b8b0;
+      --ink-muted: #8a8a82;
+      --ink-ghost: #3a3a36;
+      --border: #2c2c28;
+      --border-dark: #d5d5ce;
+      --white: #101010;
+      --pure-white: #1a1a18;
+    }
+    html[data-theme="dark"] body {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='1' cy='1' r='0.9' fill='%23333330'/%3E%3C/svg%3E");
+    }
+    .theme-btn { font-family: var(--font-mono); font-size: 0.8rem; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; }
+    .share-btn { font-family: var(--font-mono); font-size: 0.8rem; padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; margin-left: 12px; }
+    .article-img { width: 100%; border: 1px solid var(--border); border-radius: 8px; margin: 16px 0; }
 
     *, *::before, *::after {
       box-sizing: border-box;
@@ -1164,6 +1186,7 @@
       </nav>
 
       <div class="header-actions">
+        <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle theme">◐</button>
         <button type="button" class="lang-btn" id="langToggle" aria-label="Switch Language">EN / 中</button>
         <button type="button" class="pill-btn" id="contactBtn" data-i18n="nav_contact">联系我</button>
         <button type="button" class="mobile-toggle" id="mobileToggle" aria-label="Menu" aria-expanded="false">
@@ -1455,23 +1478,30 @@
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
           <button type="button" class="blog-row" data-post-id="0">
-            <span class="blog-date">2026.11.18</span>
-            <span class="blog-title" data-i18n="post_0_title">NVIDIA GPU Xid 79 掉卡排障全链路复盘</span>
-            <span class="blog-cat" data-i18n="post_0_cat">GPU 运维</span>
+            <span class="blog-date">2026.12.13</span>
+            <span class="blog-title" data-i18n="post_0_title">Week 1：3 节点 K3s 多租户调度实战</span>
+            <span class="blog-cat" data-i18n="post_0_cat">Kubernetes</span>
             <span class="blog-arrow">-&gt;</span>
           </button>
 
           <button type="button" class="blog-row" data-post-id="1">
-            <span class="blog-date">2026.10.04</span>
-            <span class="blog-title" data-i18n="post_1_title">3 节点 K3s 集群多租户隔离与 GPU 调度实践</span>
-            <span class="blog-cat" data-i18n="post_1_cat">Kubernetes</span>
+            <span class="blog-date">2026.12.13</span>
+            <span class="blog-title" data-i18n="post_1_title">gateway-api-crd 循环重启故障排查</span>
+            <span class="blog-cat" data-i18n="post_1_cat">故障排查</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
+          <button type="button" class="blog-row" data-post-id="2">
+            <span class="blog-date">2026.12.11</span>
+            <span class="blog-title" data-i18n="post_2_title">GPU 机房运维模拟器：110 个故障场景怎么做</span>
+            <span class="blog-cat" data-i18n="post_2_cat">GPU 运维</span>
             <span class="blog-arrow">-&gt;</span>
           </button>
         </div>
 
         <!-- Blog Detail View -->
         <article class="blog-detail" id="blogDetail" aria-live="polite">
-          <button type="button" class="blog-back-btn" id="blogBackBtn" data-i18n="blog_back">&lt;- 返回文章列表</button>
+          <button type="button" class="blog-back-btn" id="blogBackBtn" data-i18n="blog_back">&lt;- 返回文章列表</button><button type="button" class="share-btn" id="shareBtn">复制文章链接</button>
           <div class="article-meta">
             <span id="articleDate"></span>
             <span>/</span>
@@ -1487,7 +1517,7 @@
   <!-- Footer -->
   <footer class="footer">
     <div class="container footer-inner">
-      <div class="footer-copy">© 2026 luck · BUILT WITH HTML/CSS/JS</div>
+      <div class="footer-copy">© 2026 luck · BUILT WITH HTML/CSS/JS · <a href="rss.xml">RSS</a> · 访问 <span id="busuanzi_value_site_pv">-</span> 次</div>
       <div class="footer-links">
         <a href="#about" data-i18n="footer_top">返回顶部</a>
         <button type="button" id="footerContactBtn" data-i18n="nav_contact">联系我</button>
@@ -1579,10 +1609,12 @@
           blog_title: "Blog",
           blog_note: "记录集群排障过程、GPU 运维方法论与Kubernetes 排障笔记。",
           blog_back: "<- 返回文章列表",
-          post_0_title: "NVIDIA GPU Xid 79 掉卡排障全链路复盘",
-          post_0_cat: "GPU 运维",
-          post_1_title: "3 节点 K3s 集群多租户隔离与 GPU 调度实践",
-          post_1_cat: "Kubernetes",
+          post_0_title: "Week 1：3 节点 K3s 多租户调度实战",
+          post_0_cat: "Kubernetes",
+          post_1_title: "gateway-api-crd 循环重启故障排查",
+          post_1_cat: "故障排查",
+          post_2_title: "GPU 机房运维模拟器：110 个故障场景怎么做",
+          post_2_cat: "GPU 运维",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1642,10 +1674,12 @@
           blog_title: "Blog",
           blog_note: "Field notes on cluster incident response, GPU infrastructure, and network debugging.",
           blog_back: "<- Back to Articles",
-          post_0_title: "End-to-End Postmortem: Debugging NVIDIA GPU Xid 79 Bus Drops",
-          post_0_cat: "GPU Ops",
-          post_1_title: "Multi-Tenant Isolation and GPU Scheduling on a 3-Node K3s Cluster",
-          post_1_cat: "Kubernetes",
+          post_0_title: "Week 1: Multi-Tenant Scheduling on a 3-Node K3s Cluster",
+          post_0_cat: "Kubernetes",
+          post_1_title: "gateway-api-crd CrashLoop Troubleshooting",
+          post_1_cat: "Troubleshooting",
+          post_2_title: "GPU Datacenter Simulator: 110 Fault Scenarios",
+          post_2_cat: "GPU Ops",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1659,88 +1693,56 @@
 
       const articles = [
         {
-          date: "2026.11.18",
-          zh: {
-            cat: "GPU 运维",
-            title: "NVIDIA GPU Xid 79 掉卡排障全链路复盘",
-            html: `
-              <p>在多卡训练集群中，<code>Xid 79 (GPU has fallen off the bus)</code> 是最棘手的硬件级告警之一。一旦触发，对应卡的 PCIe 设备会从宿主机拓扑中消失，导致依赖 NCCL 的分布式训练作业整体中断。</p>
-              <h4>1. 第一现场证据固化</h4>
-              <p>切忌在未保留上下文的情况下直接重启机器。优先提取内核日志、IPMI SEL 电源事件及当前 PCIe 链路状态，判断掉卡发生前是否伴随瞬时功耗尖峰或温度保护。</p>
-              <pre class="article-code">dmesg -T | grep -E "NVRM|Xid|pcieport|AER"
-lspci -vvv -s 81:00.0 | grep -E "LnkCap|LnkSta|UESta"
-ipmitool sel elist | tail -n 30</pre>
-              <h4>2. 分层定位根因</h4>
-              <p>在实际运维中，Xid 79 主要集中在三类诱因：12VHPWR / PCIe 供电线接触电阻增大导致的瞬态掉压、PCIe Gen4/Gen5 信号完整性降级（AER Correctable/Uncorrectable 暴增），以及散热风道阻塞引起的过温保护。</p>
-              <h4>3. 集群侧自愈与隔离</h4>
-              <p>在 Kubernetes 节点上结合 Node Problem Detector 与自定义 Taint 控制器，一旦捕捉到 Xid 79 立即对节点打上 <code>gpu-fault=xid79:NoSchedule</code>，阻止新 Pod 调度至异常节点，同时通过 Prometheus 触发告警。</p>
-            `
-          },
-          en: {
-            cat: "GPU Ops",
-            title: "End-to-End Postmortem: Debugging NVIDIA GPU Xid 79 Bus Drops",
-            html: `
-              <p>In distributed training clusters, <code>Xid 79 (GPU has fallen off the bus)</code> is one of the most disruptive hardware faults. When triggered, the GPU vanishes from the PCIe topology and stalls the entire NCCL job.</p>
-              <h4>1. Preserve Diagnostic Context First</h4>
-              <p>Avoid immediate reboots before capturing kernel ring buffers, IPMI System Event Logs, and PCIe link registers. These reveal whether power rail sag or thermal protection preceded the drop.</p>
-              <pre class="article-code">dmesg -T | grep -E "NVRM|Xid|pcieport|AER"
-lspci -vvv -s 81:00.0 | grep -E "LnkCap|LnkSta|UESta"
-ipmitool sel elist | tail -n 30</pre>
-              <h4>2. Root-Cause Triangulation</h4>
-              <p>Field incidents usually point to three culprits: transient voltage drops on high-current power connectors, PCIe Gen4/Gen5 signal integrity degradation with spiking AER errors, or localized thermal trips caused by fan curve anomalies.</p>
-              <h4>3. Automated Cluster Quarantine</h4>
-              <p>Pairing Node Problem Detector with a lightweight taint controller lets Kubernetes immediately mark affected nodes with <code>gpu-fault=xid79:NoSchedule</code> while firing a Prometheus alert, preventing cascading Pod failures.</p>
-            `
-          }
+          date: "2026.12.13",
+          zh: { cat: "Kubernetes", title: "Week 1：3 节点 K3s 多租户调度实战", html: `
+            <p>16 周 GPU 运维计划第一周，在自己的 3 节点 K3s 集群（1 master + 2 worker，v1.37.3+k3s1，Ubuntu 22.04）上做多租户调度：标签、污点容忍、节点亲和、ResourceQuota。</p>
+            <h4>做了什么</h4>
+            <p>给 worker 打标签做放置测试，Pod 按 nodeSelector 落到指定节点；给 worker-02 加污点，只有带 toleration 的 Pod 能进去，没容忍的 Pod 一直 Pending，describe 能看到 FailedScheduling 事件；故意写错 selector 验证调度失败的样子；给命名空间设 ResourceQuota，超配额创建被 Forbidden 拒绝。</p>
+            <pre class="article-code">kubectl taint nodes k3s-worker-02 dedicated=gpu:NoSchedule
+kubectl describe pod taint-blocked -n week01
+# Events: 0/3 nodes are available: 1 node(s) had untolerated taint</pre>
+            <h4>验收标准</h4>
+            <p>不是跑通就行，是能自己讲清：为什么 taint-blocked 是 Pending 而不是 Failed。Pending 是调度器找不到能放的节点，Pod 还没被分配，谈不上运行失败。证据截图和 YAML 都在 GitHub 作品集仓库 projects/week01-multi-tenant-scheduling/。</p>` },
+          en: { cat: "Kubernetes", title: "Week 1: Multi-Tenant Scheduling on a 3-Node K3s Cluster", html: `
+            <p>Week 1 of my 16-week GPU operations plan: multi-tenant scheduling on my own 3-node K3s cluster (1 master + 2 workers, v1.37.3+k3s1) — labels, taints/tolerations, node affinity, ResourceQuota.</p>
+            <h4>What I did</h4>
+            <p>Labeled workers for placement tests, tainted worker-02 so only tolerating pods land there, verified FailedScheduling events on blocked pods, and confirmed over-quota creation is rejected with Forbidden.</p>
+            <h4>Acceptance</h4>
+            <p>Not just "it runs" — being able to explain why a taint-blocked pod stays Pending instead of Failed: the scheduler found no node, so the pod was never assigned. Evidence and YAMLs are in the portfolio repo.</p>` }
         },
         {
-          date: "2026.10.04",
-          zh: {
-            cat: "Kubernetes",
-            title: "3 节点 K3s 集群多租户隔离与 GPU 调度实践",
-            html: `
-              <p>在资源受限的 3 节点 K3s 环境中运行多个团队的推理与实验任务，核心矛盾在于如何在低维护成本下保证租户间的安全边界与算力公平性。</p>
-              <h4>1. 命名空间与资源配额硬边界</h4>
-              <p>每个租户分配独立 Namespace，并强制绑定 <code>ResourceQuota</code> 与 <code>LimitRange</code>，明确限制 CPU、内存及 <code>nvidia.com/gpu</code> 的申请上限，避免单个异常负载挤占节点系统保留资源。</p>
-              <pre class="article-code">apiVersion: v1
-kind: ResourceQuota
-metadata:
-  name: tenant-a-quota
-  namespace: tenant-a
-spec:
-  hard:
-    requests.cpu: "16"
-    requests.memory: 64Gi
-    requests.nvidia.com/gpu: "2"</pre>
-              <h4>2. 东西向网络隔离</h4>
-              <p>默认情况下同一集群内 Pod 可跨 Namespace 互通。通过配置默认拒绝的 NetworkPolicy，仅放行 DNS 查询与特定 Ingress 入口流量，彻底切断不同租户业务容器之间的非授权探测。</p>
-              <h4>3. Argo CD 声明式托管</h4>
-              <p>所有租户配额、网络策略及 GPU Device Plugin 配置均纳入 Git 仓库管理，由 Argo CD 持续比对集群状态并自动修复配置漂移。</p>
-            `
-          },
-          en: {
-            cat: "Kubernetes",
-            title: "Multi-Tenant Isolation and GPU Scheduling on a 3-Node K3s Cluster",
-            html: `
-              <p>Running mixed inference and experimentation workloads across teams on a compact 3-node K3s cluster requires strict blast-radius containment without heavy control-plane overhead.</p>
-              <h4>1. Namespace Quotas &amp; Hard Boundaries</h4>
-              <p>Each tenant receives a dedicated Namespace bound to a <code>ResourceQuota</code> and <code>LimitRange</code>, capping CPU, memory, and <code>nvidia.com/gpu</code> requests so runaway jobs never starve system daemons.</p>
-              <pre class="article-code">apiVersion: v1
-kind: ResourceQuota
-metadata:
-  name: tenant-a-quota
-  namespace: tenant-a
-spec:
-  hard:
-    requests.cpu: "16"
-    requests.memory: 64Gi
-    requests.nvidia.com/gpu: "2"</pre>
-              <h4>2. East-West Network Isolation</h4>
-              <p>By applying a default-deny NetworkPolicy per namespace and explicitly whitelisting CoreDNS and designated Ingress paths, lateral traffic between unrelated tenant Pods is blocked at the CNI layer.</p>
-              <h4>3. Declarative Drift Prevention</h4>
-              <p>Every quota, policy, and device plugin manifest lives in Git and is continuously reconciled by Argo CD to eliminate manual cluster configuration drift.</p>
-            `
-          }
+          date: "2026.12.13",
+          zh: { cat: "故障排查", title: "gateway-api-crd 循环重启故障排查", html: `
+            <p>把 master 升级对齐 worker 版本后，kube-system 里的 helm-install-gateway-api-crd 开始每隔几秒重建一次，退出码还是 0，看起来像没事。</p>
+            <h4>定位</h4>
+            <p>看 Job 日志发现关键行：forceConflicts enabled when serverSideApply disabled。打包的 HelmChart 每次 apply 都冲突失败，但退出码掩盖了错误，控制器就一直重试，修订号涨到 167。</p>
+            <pre class="article-code">kubectl logs -n kube-system job/helm-install-gateway-api-crd
+kubectl get helmchart -n kube-system gateway-api-crd -o yaml</pre>
+            <h4>修复</h4>
+            <p>加 HelmChartConfig 把 forceConflicts 关掉，Job 立刻 Completed。中间删掉过一次配置，循环马上回来，证明修复有效。等 K3s 升到修复版（v1.37.4+）再移除这个 workaround。</p>
+            <p>教训：退出码 0 不等于成功，要看日志内容；控制器的重试会把小问题放大成刷屏。</p>` },
+          en: { cat: "Troubleshooting", title: "gateway-api-crd CrashLoop Troubleshooting", html: `
+            <p>After upgrading the master to match worker versions, helm-install-gateway-api-crd in kube-system started recreating every few seconds — with exit code 0.</p>
+            <h4>Root cause</h4>
+            <p>Job logs showed: forceConflicts enabled when serverSideApply disabled. Every apply conflicted, the exit code masked it, and the controller kept retrying up to revision 167.</p>
+            <h4>Fix</h4>
+            <p>A HelmChartConfig disabling forceConflicts made the Job complete immediately. Removing it brought the loop back, proving the fix. It stays until K3s v1.37.4+.</p>` }
+        },
+        {
+          date: "2026.12.11",
+          zh: { cat: "GPU 运维", title: "GPU 机房运维模拟器：110 个故障场景怎么做", html: `
+            <p>只有一台笔记本，没有真实 GPU 服务器，所以我做了一个浏览器里跑的 GPU 机房运维模拟器练排障：40 个机柜、320 个节点、3D 机房、模拟终端。</p>
+            <h4>核心设计</h4>
+            <p>所有命令和面板读同一份模拟状态：注入一个 DIMM 故障，free、dmidecode、EDAC、传感器、SEL 日志看到的都是同一个故障，不靠写死文本糊弄。110 个故障场景、29 条级联故障链，每个场景有排查思路复盘和过程评分。</p>
+            <h4>训练规则</h4>
+            <p>故障模拟时不提前暴露答案：面板和告警只给症状，根因必须靠排查命令一步步定位。评分看过程：现象、方向、证据、根因、方案、验证。</p>
+            <p>在线演示和源码都在项目区 /01。</p>` },
+          en: { cat: "GPU Ops", title: "GPU Datacenter Simulator: 110 Fault Scenarios", html: `
+            <p>With only a laptop and no real GPU servers, I built a browser-based GPU datacenter simulator for troubleshooting practice: 40 racks, 320 nodes, 3D room, simulated terminal.</p>
+            <h4>Core design</h4>
+            <p>Every command and panel reads one shared simulated state. Inject a DIMM fault and free, dmidecode, EDAC, sensors and SEL all show the same fault. 110 scenarios, 29 cascade chains, per-scenario reviews and process scoring.</p>
+            <h4>Training rule</h4>
+            <p>Never reveal the answer early: panels show symptoms only, root cause must be found through investigation commands.</p>` }
         }
       ];
 
@@ -1874,6 +1876,48 @@ spec:
         }
       });
 
+
+      // Deep link: #post-N
+      const _origOpen = openArticle;
+      openArticle = function(index) {
+        _origOpen(index);
+        history.replaceState(null, "", "#post-" + index);
+      };
+      const _origClose = closeArticle;
+      closeArticle = function() {
+        _origClose();
+        history.replaceState(null, "", "#blog");
+      };
+      blogBackBtn.removeEventListener("click", closeArticle);
+      blogBackBtn.addEventListener("click", closeArticle);
+      document.querySelectorAll(".blog-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          history.replaceState(null, "", "#post-" + row.getAttribute("data-post-id"));
+        });
+      });
+      const _hashMatch = location.hash.match(/^#post-(\d+)$/);
+      if (_hashMatch) openArticle(Number(_hashMatch[1]));
+
+      // Share button
+      const shareBtn = document.getElementById("shareBtn");
+      if (shareBtn) shareBtn.addEventListener("click", () => {
+        const url = location.href;
+        if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => {
+          shareBtn.textContent = "已复制";
+          setTimeout(() => shareBtn.textContent = "复制文章链接", 1500);
+        });
+      });
+
+      // Theme toggle
+      const themeToggle = document.getElementById("themeToggle");
+      const savedTheme = localStorage.getItem("luck-theme");
+      if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+      if (themeToggle) themeToggle.addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", cur);
+        localStorage.setItem("luck-theme", cur);
+      });
+
       // IntersectionObserver for section entrance animations
       const revealEls = document.querySelectorAll(".reveal");
       const revealObserver = new IntersectionObserver(
@@ -1913,5 +1957,6 @@ spec:
       navSections.forEach((sec) => spyObserver.observe(sec));
     })();
   </script>
+<script async src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
 </body>
 </html>
