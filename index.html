@@ -1485,16 +1485,9 @@
           </button>
 
           <button type="button" class="blog-row" data-post-id="1">
-            <span class="blog-date">2026.12.13</span>
-            <span class="blog-title" data-i18n="post_1_title">gateway-api-crd 循环重启故障排查</span>
-            <span class="blog-cat" data-i18n="post_1_cat">故障排查</span>
-            <span class="blog-arrow">-&gt;</span>
-          </button>
-
-          <button type="button" class="blog-row" data-post-id="2">
             <span class="blog-date">2026.12.11</span>
-            <span class="blog-title" data-i18n="post_2_title">GPU 机房运维模拟器：110 个故障场景怎么做</span>
-            <span class="blog-cat" data-i18n="post_2_cat">GPU 运维</span>
+            <span class="blog-title" data-i18n="post_1_title">GPU 机房运维模拟器：110 个故障场景怎么做</span>
+            <span class="blog-cat" data-i18n="post_1_cat">GPU 运维</span>
             <span class="blog-arrow">-&gt;</span>
           </button>
         </div>
@@ -1537,7 +1530,7 @@
         <div class="modal-row">
           <div>
             <div class="modal-row-label">EMAIL</div>
-            <div class="modal-row-val">luckcrb@qq.com</div>
+            <div class="modal-row-val">luckilycrb@gmail.com</div>
           </div>
           <button type="button" class="copy-btn" id="copyEmailBtn" data-i18n="copy_btn">复制</button>
         </div>
@@ -1612,10 +1605,8 @@
           blog_back: "<- 返回文章列表",
           post_0_title: "Week 1：3 节点 K3s 多租户调度实战",
           post_0_cat: "Kubernetes",
-          post_1_title: "gateway-api-crd 循环重启故障排查",
-          post_1_cat: "故障排查",
-          post_2_title: "GPU 机房运维模拟器：110 个故障场景怎么做",
-          post_2_cat: "GPU 运维",
+          post_1_title: "GPU 机房运维模拟器：110 个故障场景怎么做",
+          post_1_cat: "GPU 运维",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1677,10 +1668,8 @@
           blog_back: "<- Back to Articles",
           post_0_title: "Week 1: Multi-Tenant Scheduling on a 3-Node K3s Cluster",
           post_0_cat: "Kubernetes",
-          post_1_title: "gateway-api-crd CrashLoop Troubleshooting",
-          post_1_cat: "Troubleshooting",
-          post_2_title: "GPU Datacenter Simulator: 110 Fault Scenarios",
-          post_2_cat: "GPU Ops",
+          post_1_title: "GPU Datacenter Simulator: 110 Fault Scenarios",
+          post_1_cat: "GPU Ops",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1695,15 +1684,24 @@
       const articles = [
         {
           date: "2026.12.13",
-          zh: { cat: "Kubernetes", title: "Week 1：3 节点 K3s 多租户调度实战", html: `
-            <p>16 周 GPU 运维计划第一周，在自己的 3 节点 K3s 集群（1 master + 2 worker，v1.37.3+k3s1，Ubuntu 22.04）上做多租户调度：标签、污点容忍、节点亲和、ResourceQuota。</p>
-            <h4>做了什么</h4>
-            <p>给 worker 打标签做放置测试，Pod 按 nodeSelector 落到指定节点；给 worker-02 加污点，只有带 toleration 的 Pod 能进去，没容忍的 Pod 一直 Pending，describe 能看到 FailedScheduling 事件；故意写错 selector 验证调度失败的样子；给命名空间设 ResourceQuota，超配额创建被 Forbidden 拒绝。</p>
+          zh: { cat: "Kubernetes", title: "Week 1：3 节点 K3s 多租户调度实战", html: `<p>16 周 GPU 运维 + 云原生计划的第一周。目标不是装个集群玩，而是把多租户调度这件事做透：多个团队共用一套集群时，怎么保证 A 团队的任务不落到 B 团队的节点上、资源不被单个租户吃光。环境是自己的 3 节点 K3s 集群：1 master + 2 worker，v1.37.3+k3s1，Ubuntu 22.04.5。</p>
+            <h4>1. 标签与节点选择</h4>
+            <p>先给 worker 打标签，用 nodeSelector 做放置测试，验证 Pod 确实落到指定节点；再故意写错 selector，看 Pod 卡在 Pending、describe 里 FailedScheduling 事件怎么写。调度失败长什么样，要亲眼见过。</p>
+            <pre class="article-code">kubectl label nodes k3s-worker-01 pool=team-a
+kubectl get pods -n week01 -o wide
+kubectl describe pod wrong-selector -n week01 | grep -A3 Events</pre>
+            <h4>2. 污点与容忍：节点主动拒绝</h4>
+            <p>给 worker-02 加污点 dedicated=gpu:NoSchedule。只有带对应 toleration 的 Pod 能进去，没容忍的 Pod 一直 Pending。这一组对照是整周的核心：taint-allowed 正常 Running，taint-blocked 被拒。</p>
             <pre class="article-code">kubectl taint nodes k3s-worker-02 dedicated=gpu:NoSchedule
-kubectl describe pod taint-blocked -n week01
-# Events: 0/3 nodes are available: 1 node(s) had untolerated taint</pre>
-            <h4>验收标准</h4>
-            <p>不是跑通就行，是能自己讲清：为什么 taint-blocked 是 Pending 而不是 Failed。Pending 是调度器找不到能放的节点，Pod 还没被分配，谈不上运行失败。证据截图和 YAML 都在 GitHub 作品集仓库 projects/week01-multi-tenant-scheduling/。</p>` },
+# taint-blocked Events:
+# 0/3 nodes are available: 1 node(s) had untolerated taint {dedicated: gpu}</pre>
+            <p>验收时要能自己讲清：为什么是 Pending 不是 Failed。Pending 是调度器还没找到能放的节点，Pod 没被分配到任何节点，谈不上运行失败；Failed 是已经跑起来又挂了。状态语义分不清，排障方向就会错。</p>
+            <h4>3. ResourceQuota：租户资源硬边界</h4>
+            <p>给命名空间设配额，故意超配额创建 Pod，被 API Server 直接 Forbidden 拒绝。多租户隔离不只是调度隔离，资源上限也要硬性卡住。</p>
+            <h4>4. 顺带修了一个集群故障</h4>
+            <p>升级 master 对齐版本后，gateway-api-crd 的 helm-install Job 每隔几秒重建、退出码还是 0。看日志定位到 forceConflicts 与 serverSideApply 冲突，用 HelmChartConfig 关掉 forceConflicts 修复，删掉配置循环立刻回来，证明修复有效。退出码 0 不等于成功，这是这周最值钱的一课。</p>
+            <h4>产出</h4>
+            <p>README、4 个 YAML、7 张证据截图已上传 GitHub 作品集仓库 projects/week01-multi-tenant-scheduling/，验收通过。下一周做探针、弹性伸缩与滚动升级。</p>` },
           en: { cat: "Kubernetes", title: "Week 1: Multi-Tenant Scheduling on a 3-Node K3s Cluster", html: `
             <p>Week 1 of my 16-week GPU operations plan: multi-tenant scheduling on my own 3-node K3s cluster (1 master + 2 workers, v1.37.3+k3s1) — labels, taints/tolerations, node affinity, ResourceQuota.</p>
             <h4>What I did</h4>
@@ -1867,7 +1865,7 @@ kubectl get helmchart -n kube-system gateway-api-crd -o yaml</pre>
       });
 
       copyEmailBtn.addEventListener("click", () => {
-        const email = "luckcrb@qq.com";
+        const email = "luckilycrb@gmail.com";
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(email).then(() => {
             copyEmailBtn.textContent = translations[currentLang].copied_btn;
