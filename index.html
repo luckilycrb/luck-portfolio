@@ -1467,13 +1467,6 @@
             <span class="blog-cat" data-i18n="post_1_cat">Kubernetes</span>
             <span class="blog-arrow">-&gt;</span>
           </button>
-
-          <button type="button" class="blog-row" data-post-id="2">
-            <span class="blog-date">2026.08.22</span>
-            <span class="blog-title" data-i18n="post_2_title">K3s gateway-api-crd 故障排查记录</span>
-            <span class="blog-cat" data-i18n="post_2_cat">网络架构</span>
-            <span class="blog-arrow">-&gt;</span>
-          </button>
         </div>
 
         <!-- Blog Detail View -->
@@ -1590,8 +1583,6 @@
           post_0_cat: "GPU 运维",
           post_1_title: "3 节点 K3s 集群多租户隔离与 GPU 调度实践",
           post_1_cat: "Kubernetes",
-          post_2_title: "K3s gateway-api-crd 故障排查记录",
-          post_2_cat: "网络架构",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1655,8 +1646,6 @@
           post_0_cat: "GPU Ops",
           post_1_title: "Multi-Tenant Isolation and GPU Scheduling on a 3-Node K3s Cluster",
           post_1_cat: "Kubernetes",
-          post_2_title: "K3s gateway-api-crd Troubleshooting Notes",
-          post_2_cat: "Networking",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1750,41 +1739,6 @@ spec:
               <p>By applying a default-deny NetworkPolicy per namespace and explicitly whitelisting CoreDNS and designated Ingress paths, lateral traffic between unrelated tenant Pods is blocked at the CNI layer.</p>
               <h4>3. Declarative Drift Prevention</h4>
               <p>Every quota, policy, and device plugin manifest lives in Git and is continuously reconciled by Argo CD to eliminate manual cluster configuration drift.</p>
-            `
-          }
-        },
-        {
-          date: "2026.08.22",
-          zh: {
-            cat: "网络架构",
-            title: "K3s gateway-api-crd 故障排查记录",
-            html: `
-              <p>许多刚接触 Kubernetes 的工程师容易把 CNI 当成黑盒，但实际上 Overlay 封装、路由表分发与策略过滤，与传统数通网络里的经典协议高度同构。</p>
-              <h4>1. VXLAN 与 BGP 路由视角</h4>
-              <p>Flannel VXLAN 模式对应物理网络中的隧道封装，需要关注宿主机 MTU 减去封装头后的分片开销；而 Calico BGP 模式则直接将节点视为路由器，通过 AS 内对等体通告 Pod CIDR 路由。</p>
-              <pre class="article-code">ip route show table main
-bridge fdb show dev flannel.1
-tcpdump -i eth0 -nn "udp port 4789 or tcp port 179"</pre>
-              <h4>2. Service 转发与内核路径</h4>
-              <p>当跨节点访问 ClusterIP 出现偶发超时时，结合 <code>conntrack -L</code>、<code>iptables-save</code> 与物理交换机 ECMP 哈希检查，往往能迅速区分问题出在宿主机 NAT 规则还是上游网络丢包。</p>
-              <h4>3. 排障方法论迁移</h4>
-              <p>扎实的二层 ARP/MAC 学习、三层路由选路与 MTU 探测基础，能够让云原生网络排障从盲目重启 CNI Pod 转变为精准的逐跳验证。</p>
-            `
-          },
-          en: {
-            cat: "Networking",
-            title: "K3s gateway-api-crd Troubleshooting Notes",
-            html: `
-              <p>Kubernetes CNI plugins often feel opaque at first, yet their packet forwarding paths—overlay encapsulation, route propagation, and ACL enforcement—mirror classic enterprise networking primitives.</p>
-              <h4>1. VXLAN Encapsulation vs. BGP Routing</h4>
-              <p>Flannel VXLAN behaves like a standard L2-over-L3 tunnel where MTU overhead must be accounted for end-to-end, whereas Calico BGP turns every Kubernetes node into a route-reflector client advertising Pod CIDRs.</p>
-              <pre class="article-code">ip route show table main
-bridge fdb show dev flannel.1
-tcpdump -i eth0 -nn "udp port 4789 or tcp port 179"</pre>
-              <h4>2. Tracing Service Packet Drops</h4>
-              <p>When ClusterIP traffic stalls intermittently across nodes, inspecting <code>conntrack -L</code>, netfilter chains, and upstream switch ECMP hashing quickly isolates host NAT exhaustion from fabric packet loss.</p>
-              <h4>3. Hop-by-Hop Verification</h4>
-              <p>Solid mastery of ARP resolution, longest-prefix routing, and path MTU discovery turns CNI debugging from guesswork into deterministic hop-by-hop verification.</p>
             `
           }
         }
