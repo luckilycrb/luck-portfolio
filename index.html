@@ -1509,6 +1509,7 @@
           </div>
           <h3 class="article-title" id="articleTitle"></h3>
           <div class="article-body" id="articleBody"></div>
+          <div id="giscusBox" style="margin-top:40px;border-top:1px solid var(--border);padding-top:24px"></div>
         </article>
       </div>
     </section>
@@ -1916,6 +1917,34 @@ kubectl get helmchart -n kube-system gateway-api-crd -o yaml</pre>
         const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
         document.documentElement.setAttribute("data-theme", cur);
         localStorage.setItem("luck-theme", cur);
+      });
+
+
+      // giscus comments per article
+      function loadGiscus(index) {
+        const box = document.getElementById("giscusBox");
+        if (!box) return;
+        box.innerHTML = "";
+        const s = document.createElement("script");
+        s.src = "https://giscus.app/client.js";
+        s.setAttribute("data-repo", "luckilycrb/luck-portfolio");
+        s.setAttribute("data-repo-id", "R_kgDOWTc3oQ");
+        s.setAttribute("data-category", "Announcements");
+        s.setAttribute("data-category-id", "DIC_kwDOWTc3oc4DNeIj");
+        s.setAttribute("data-mapping", "specific");
+        s.setAttribute("data-term", "post-" + index);
+        s.setAttribute("data-reactions-enabled", "1");
+        s.setAttribute("data-input-position", "bottom");
+        s.setAttribute("data-theme", document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+        s.setAttribute("data-lang", "zh-CN");
+        s.crossOrigin = "anonymous";
+        s.async = true;
+        box.appendChild(s);
+      }
+      const _open2 = openArticle;
+      openArticle = function(index) { _open2(index); loadGiscus(index); };
+      document.querySelectorAll(".blog-row").forEach((row) => {
+        row.addEventListener("click", () => loadGiscus(Number(row.getAttribute("data-post-id"))));
       });
 
       // IntersectionObserver for section entrance animations
