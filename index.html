@@ -899,6 +899,12 @@
       margin-top: 10px;
     }
 
+    .article-body img {
+      max-width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
     .article-code {
       background-color: var(--bg-card);
       color: #e4e4dc;
@@ -1477,6 +1483,13 @@
 
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
+          <button type="button" class="blog-row" data-post-id="2">
+            <span class="blog-date">2026.12.15</span>
+            <span class="blog-title" data-i18n="post_2_title">Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚</span>
+            <span class="blog-cat" data-i18n="post_2_cat">Kubernetes</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
           <button type="button" class="blog-row" data-post-id="0">
             <span class="blog-date">2026.12.13</span>
             <span class="blog-title" data-i18n="post_0_title">Week 1：3 节点 K3s 多租户调度实战</span>
@@ -1607,6 +1620,8 @@
           post_0_cat: "Kubernetes",
           post_1_title: "GPU 机房运维模拟器：110 个故障场景怎么做",
           post_1_cat: "GPU 运维",
+          post_2_title: "Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚",
+          post_2_cat: "Kubernetes",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1670,6 +1685,8 @@
           post_0_cat: "Kubernetes",
           post_1_title: "GPU Datacenter Simulator: 110 Fault Scenarios",
           post_1_cat: "GPU Ops",
+          post_2_title: "Week 2: Self-Healing Web Service — Probes, PDB, HPA and Rollback",
+          post_2_cat: "Kubernetes",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1701,7 +1718,7 @@ kubectl describe pod wrong-selector -n week01 | grep -A3 Events</pre>
             <h4>4. 顺带修了一个集群故障</h4>
             <p>升级 master 对齐版本后，gateway-api-crd 的 helm-install Job 每隔几秒重建、退出码还是 0。看日志定位到 forceConflicts 与 serverSideApply 冲突，用 HelmChartConfig 关掉 forceConflicts 修复，删掉配置循环立刻回来，证明修复有效。退出码 0 不等于成功，这是这周最值钱的一课。</p>
             <h4>产出</h4>
-            <p>README、4 个 YAML、7 张证据截图已上传 GitHub 作品集仓库 projects/week01-multi-tenant-scheduling/，验收通过。下一周做探针、弹性伸缩与滚动升级。</p>` },
+            <p>README、4 个 YAML、7 张证据截图已上传 GitHub 作品集仓库 projects/week01-multi-tenant-scheduling/，验收通过。Week 2 探针、弹性伸缩与滚动升级也已完成，见下一篇记录。</p>` },
           en: { cat: "Kubernetes", title: "Week 1: Multi-Tenant Scheduling on a 3-Node K3s Cluster", html: `
             <p>Week 1 of my 16-week GPU operations plan: multi-tenant scheduling on my own 3-node K3s cluster (1 master + 2 workers, v1.37.3+k3s1) — labels, taints/tolerations, node affinity, ResourceQuota.</p>
             <h4>What I did</h4>
@@ -1724,6 +1741,33 @@ kubectl describe pod wrong-selector -n week01 | grep -A3 Events</pre>
             <p>Every command and panel reads one shared simulated state. Inject a DIMM fault and free, dmidecode, EDAC, sensors and SEL all show the same fault. 110 scenarios, 29 cascade chains, per-scenario reviews and process scoring.</p>
             <h4>Training rule</h4>
             <p>Never reveal the answer early: panels show symptoms only, root cause must be found through investigation commands.</p>` }
+        },
+        {
+          date: "2026.12.15",
+          zh: { cat: "Kubernetes", title: "Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚", html: `<p>16 周计划第二周，主题是可用性：在自己的 3 节点 K3s 集群（v1.37.3+k3s1）上部署一个 3 副本 nginx:1.26 服务，配 readiness/liveness 探针、PDB 和 HPA，再亲手把它弄坏、看它自己恢复。这次 YAML 不是直接 apply 了事，我先读懂每个字段，自己改了一个参数：readinessProbe 的 periodSeconds 从 5 改成 3，探针检查更勤，Pod 更快进入 Ready。replicas 没动，它和 PDB、HPA 的下限是配套验收的。</p>
+            <h4>1. 删 Pod 自愈</h4>
+            <p>3 个副本分布在三个节点上。手动删掉一个 Pod，2 秒内新 Pod 就被创建出来，7 秒 Running，副本数回到 3。自愈不是 Pod 自己复活，是 ReplicaSet 一直盯着期望副本数，少了就补。</p>
+            <img src="assets/week02/01-self-healing.png" alt="删 Pod 后副本自动恢复" loading="lazy">
+            <h4>2. 滚动升级与回滚</h4>
+            <p>set image 把 nginx 从 1.26 升到 1.27，rollout status 看着新副本一个个替换旧的，history 从 revision 1 变 2；再 rollout undo 回滚，history 变成 2 和 3——回滚不是删掉新版本，而是生成一个新 revision 把旧配置再发布一遍。</p>
+            <pre class="article-code">kubectl set image deploy/web web=nginx:1.27 -n week02
+kubectl rollout status deploy/web -n week02
+kubectl rollout history deploy/web -n week02
+kubectl rollout undo deploy/web -n week02</pre>
+            <img src="assets/week02/02-rollout-upgrade-undo.png" alt="滚动升级与 rollout undo 回滚" loading="lazy">
+            <h4>3. PDB 与 HPA</h4>
+            <p>PDB minAvailable=2，ALLOWED DISRUPTIONS 是 1：维护时最多只能同时动 1 个副本。HPA 按 CPU 60% 扩缩，min 2、max 5；当时 CPU 只有 1%，副本保持 3。HPA 的前提是 metrics-server 指标正常，先 kubectl top 验证再建，不然它只会报 unknown。</p>
+            <img src="assets/week02/03-pdb-hpa.png" alt="PDB 与 HPA 状态" loading="lazy">
+            <h4>验收时答的一题</h4>
+            <p>readiness 探针失败：Pod 标记 NotReady，从 Service 负载均衡摘除流量，不重启容器。liveness 探针连续失败：kubelet 判断容器异常，重启该容器。一个管流量进不进，一个管容器死不死。</p>
+            <h4>产出</h4>
+            <p>README、web.yaml、3 张证据截图已上传 GitHub 作品集仓库 projects/week02-self-healing-web/，验收通过。下一周做存储、网络与入口。</p>` },
+          en: { cat: "Kubernetes", title: "Week 2: Self-Healing Web Service — Probes, PDB, HPA and Rollback", html: `
+            <p>Week 2 of my 16-week plan: availability. A 3-replica nginx:1.26 service on my 3-node K3s cluster (v1.37.3+k3s1) with readiness/liveness probes, a PodDisruptionBudget and an HPA. I read the YAML first and changed one parameter myself: readiness periodSeconds from 5 to 3.</p>
+            <h4>What I did</h4>
+            <p>Deleted a pod and watched the ReplicaSet replace it (new pod created in 2s, Running in 7s). Rolled the image to nginx:1.27 (revision 1 to 2), then rolled back with rollout undo (history became 2 and 3 — rollback publishes the old config as a new revision). PDB minAvailable=2 allowed 1 disruption; HPA targeted 60% CPU with min 2 / max 5 at 1% actual CPU, after verifying metrics-server via kubectl top.</p>
+            <h4>Acceptance</h4>
+            <p>Readiness failure removes the pod from Service endpoints without restarting it; liveness failure makes kubelet restart the container. Evidence and YAML are in the portfolio repo.</p>` }
         }
       ];
 

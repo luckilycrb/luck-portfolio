@@ -4,6 +4,7 @@
 <link>https://luckilycrb.github.io/luck-portfolio/</link>
 <description>GPU 服务器运维与 Kubernetes 学习记录</description>
 <language>zh-CN</language>
+<item><title>Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚</title><link>https://luckilycrb.github.io/luck-portfolio/#post-2</link><pubDate>Tue, 15 Dec 2026 12:00:00 +0800</pubDate><description>删 Pod 自愈、滚动升级与回滚、PDB 与 HPA 实战验收。</description></item>
 <item><title>Week 1：3 节点 K3s 多租户调度实战</title><link>https://luckilycrb.github.io/luck-portfolio/#post-0</link><pubDate>Sun, 13 Dec 2026 12:00:00 +0800</pubDate><description>标签、污点容忍、节点亲和、ResourceQuota 实战与验收。</description></item>
 <item><title>GPU 机房运维模拟器：110 个故障场景怎么做</title><link>https://luckilycrb.github.io/luck-portfolio/#post-1</link><pubDate>Fri, 11 Dec 2026 12:00:00 +0800</pubDate><description>统一模拟状态、级联故障与不提前暴露答案的训练设计。</description></item>
 </channel></rss>
