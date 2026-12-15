@@ -1198,5 +1198,5 @@
   }, 1000);
 })();
 </script>
-</body>
+<script>fetch('https://luck-telemetry.luckilycrb.workers.dev/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'view',name:location.pathname})}).catch(()=>{})</script><script>document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const t=b.textContent.trim();if(['正常','正常训练','过热降频','NCCL卡死','NCCL 卡死','掉卡','单卡掉卡'].includes(t))fetch('https://luck-telemetry.luckilycrb.workers.dev/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'scenario',name:t})}).catch(()=>{})})</script></body>
 </html>

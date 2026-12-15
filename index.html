@@ -1412,6 +1412,7 @@
                     <a href="https://luckilycrb.github.io/gpu-datacenter-simulator/" target="_blank" rel="noopener noreferrer" class="preview-link preview-link-primary" data-i18n="proj_live_demo">在线演示 -&gt;</a>
                     <a href="https://github.com/luckilycrb/gpu-datacenter-simulator" target="_blank" rel="noopener noreferrer" class="preview-link">GitHub -&gt;</a>
                     <a href="monitor.html" class="preview-link">GPU 监控大盘 -&gt;</a>
+                    <a href="telemetry.html" class="preview-link">站点数据 -&gt;</a>
                   </div>
                 </div>
               </div>
@@ -2014,5 +2015,5 @@ kubectl rollout undo deploy/web -n week02</pre>
     })();
   </script>
 <script async src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
-</body>
+<script>fetch('https://luck-telemetry.luckilycrb.workers.dev/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'view',name:location.pathname})}).catch(()=>{})</script></body>
 </html>
