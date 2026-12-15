@@ -3,29 +3,22 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>gpu-node-04 — GPU Cluster Monitor</title>
+<title>GPU 监控 · gpu-node-04</title>
 <style>
   :root {
-    --bg-canvas: #0b0c0e;
+    --bg-canvas: #111217;
     --bg-panel: #181b1f;
-    --bg-panel-header: #1e2228;
-    --bg-card: #14171a;
-    --bg-hover: #22262c;
-    --border-color: #2c3235;
-    --border-strong: #3d454a;
+    --bg-hover: #20242a;
+    --border: #2c3235;
     --text-primary: #d8d9da;
-    --text-secondary: #8e969e;
-    --text-muted: #5e666e;
-
-    --green: #73bf69;
-    --yellow: #fade2a;
-    --orange: #ff9830;
-    --red: #f2495c;
-    --blue: #5794f2;
-    --purple: #b877d9;
-
-    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+    --text-secondary: #8e9299;
+    --text-muted: #6e737b;
+    --accent-blue: #5794f2;
+    --status-ok: #73bf69;
+    --status-warn: #eab839;
+    --status-err: #e05252;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   }
 
   * {
@@ -35,7 +28,6 @@
   }
 
   html, body {
-    height: 100%;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     font-family: var(--font-sans);
@@ -44,1460 +36,1166 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  .mono {
+  .num {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
 
-  /* Layout Shell */
-  .app-shell {
+  .dashboard {
+    max-width: 1600px;
+    margin: 0 auto;
+    padding: 8px 12px 16px;
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
+    gap: 8px;
   }
 
-  /* Top Navigation Bar */
-  .topbar {
-    height: 48px;
-    background-color: var(--bg-panel);
-    border-bottom: 1px solid var(--border-color);
-    padding: 0 14px;
+  /* 顶部工具栏 */
+  .toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 10px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 2px;
   }
 
-  .topbar-left {
+  .toolbar-left {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-width: 0;
+    gap: 10px;
   }
 
-  .brand-mark {
+  .title-wrap {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-weight: 600;
     font-size: 14px;
-    letter-spacing: 0.2px;
-    color: #fff;
-  }
-
-  .brand-icon {
-    width: 18px;
-    height: 18px;
-    border: 1px solid var(--orange);
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2px;
-    padding: 2px;
-  }
-  .brand-icon span {
-    background: var(--orange);
-    display: block;
-  }
-
-  .divider-v {
-    width: 1px;
-    height: 18px;
-    background-color: var(--border-color);
-  }
-
-  .node-tag {
-    background-color: var(--bg-canvas);
-    border: 1px solid var(--border-color);
-    padding: 2px 8px;
-    border-radius: 2px;
-    font-size: 12px;
-    color: var(--text-primary);
-  }
-
-  .spec-tag {
-    color: var(--text-secondary);
-    font-size: 12px;
-  }
-
-  .status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 3px 9px;
-    border-radius: 2px;
-    font-size: 12px;
     font-weight: 600;
-    border: 1px solid var(--border-color);
-    background-color: var(--bg-canvas);
+    color: var(--text-primary);
   }
 
   .status-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background-color: var(--green);
+    background: var(--status-ok);
+    display: inline-block;
+    flex-shrink: 0;
   }
 
-  .status-pill.ok .status-dot { background-color: var(--green); }
-  .status-pill.ok { color: var(--green); border-color: rgba(115, 191, 105, 0.35); }
+  .status-dot.warn { background: var(--status-warn); }
+  .status-dot.err { background: var(--status-err); }
 
-  .status-pill.warn .status-dot {
-    background-color: var(--orange);
-    animation: pulse-warn 1.2s infinite;
-  }
-  .status-pill.warn { color: var(--orange); border-color: rgba(255, 152, 48, 0.45); }
-
-  .status-pill.crit .status-dot {
-    background-color: var(--red);
-    animation: pulse-crit 0.8s infinite;
-  }
-  .status-pill.crit { color: var(--red); border-color: rgba(242, 73, 92, 0.55); background-color: rgba(242, 73, 92, 0.08); }
-
-  @keyframes pulse-crit {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.25; }
-  }
-  @keyframes pulse-warn {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.4; }
-  }
-
-  /* Scenario Switcher */
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .refresh-badge {
+  .meta-tag {
     font-size: 11px;
     color: var(--text-secondary);
-    border: 1px solid var(--border-color);
-    background: var(--bg-canvas);
-    padding: 3px 8px;
-    border-radius: 2px;
+    border-left: 1px solid var(--border);
+    padding-left: 10px;
+    font-family: var(--font-mono);
   }
 
-  .scenario-group {
+  .toolbar-right {
     display: flex;
-    border: 1px solid var(--border-color);
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn-group {
+    display: inline-flex;
+    border: 1px solid var(--border);
     border-radius: 2px;
     overflow: hidden;
-    background-color: var(--bg-canvas);
   }
 
-  .scenario-btn {
-    background: transparent;
-    border: none;
-    border-right: 1px solid var(--border-color);
+  .btn-scenario {
+    background: #14171b;
     color: var(--text-secondary);
-    padding: 5px 11px;
+    border: none;
+    border-right: 1px solid var(--border);
+    padding: 4px 10px;
     font-size: 12px;
-    cursor: pointer;
     font-family: var(--font-sans);
-    transition: background-color 0.12s, color 0.12s;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    cursor: pointer;
+    transition: background-color 0.1s, color 0.1s;
   }
-  .scenario-btn:last-child {
+
+  .btn-scenario:last-child {
     border-right: none;
   }
-  .scenario-btn:hover {
-    background-color: var(--bg-hover);
+
+  .btn-scenario:hover {
+    background: var(--bg-hover);
     color: var(--text-primary);
   }
-  .scenario-btn.active {
-    background-color: #242930;
-    color: #fff;
-    font-weight: 600;
-  }
-  .scenario-btn.active[data-mode="normal"] { box-shadow: inset 0 -2px 0 var(--green); }
-  .scenario-btn.active[data-mode="thermal"] { box-shadow: inset 0 -2px 0 var(--orange); }
-  .scenario-btn.active[data-mode="nccl"] { box-shadow: inset 0 -2px 0 var(--red); }
-  .scenario-btn.active[data-mode="drop"] { box-shadow: inset 0 -2px 0 var(--red); }
 
-  /* Workspace Grid */
-  .workspace {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 1fr 340px;
-    gap: 8px;
-    padding: 8px;
-    min-height: 0;
+  .btn-scenario.active {
+    background: #22272e;
+    color: var(--text-primary);
+    font-weight: 500;
+    box-shadow: inset 0 -2px 0 var(--accent-blue);
   }
 
-  .main-column {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
+  .btn-scenario.active[data-mode="overheat"] {
+    box-shadow: inset 0 -2px 0 var(--status-warn);
   }
 
-  /* Summary KPI Strip */
-  .kpi-strip {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 8px;
+  .btn-scenario.active[data-mode="nccl"],
+  .btn-scenario.active[data-mode="drop"] {
+    box-shadow: inset 0 -2px 0 var(--status-err);
   }
 
-  .kpi-box {
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-color);
-    border-radius: 2px;
-    padding: 8px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .kpi-box.alert {
-    border-color: var(--red);
-    background-color: rgba(242, 73, 92, 0.06);
-  }
-  .kpi-label {
+  .refresh-tag {
     font-size: 11px;
     color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
+    background: #14171b;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 4px 8px;
   }
-  .kpi-val {
-    font-size: 20px;
-    font-weight: 600;
-    color: #fff;
-    line-height: 1.2;
+
+  /* 排查提示行 */
+  .hint-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--status-ok);
+    border-radius: 2px;
+    font-size: 12px;
+    color: var(--text-secondary);
   }
-  .kpi-sub {
+
+  .hint-bar.warn { border-left-color: var(--status-warn); color: var(--text-primary); }
+  .hint-bar.err { border-left-color: var(--status-err); color: var(--text-primary); }
+
+  .hint-label {
+    color: var(--text-muted);
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .hint-text {
+    font-family: var(--font-sans);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hint-text code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    background: #111217;
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+  }
+
+  /* 顶部 Stat 面板行 */
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 6px 10px 2px;
+    gap: 8px;
+  }
+
+  .panel-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .panel-metric {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .stat-body {
+    padding: 4px 10px 10px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .stat-value-wrap {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+
+  .stat-value {
+    font-size: 24px;
+    font-weight: 500;
+    line-height: 1.15;
+    color: var(--text-primary);
+  }
+
+  .stat-value.warn { color: var(--status-warn); }
+  .stat-value.err { color: var(--status-err); }
+
+  .stat-unit {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .stat-sub {
     font-size: 11px;
     color: var(--text-muted);
   }
 
-  /* Charts Grid (2x2) */
+  /* 中部 2x2 时序图 */
   .charts-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
   }
 
-  .panel {
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-color);
-    border-radius: 2px;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
+  .chart-panel {
+    padding-bottom: 6px;
   }
 
-  .panel-header {
-    height: 30px;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--border-color);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background-color: var(--bg-panel-header);
-  }
-
-  .panel-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-primary);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .panel-meta {
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
-  .chart-body {
-    padding: 8px 10px 6px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .canvas-wrap {
+  .chart-wrap {
     position: relative;
-    width: 100%;
-    height: 165px;
+    height: 190px;
+    padding: 4px 8px 0;
   }
 
-  canvas {
-    display: block;
+  .chart-wrap canvas {
     width: 100%;
     height: 100%;
+    display: block;
   }
 
-  .chart-legend {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 3px 8px;
-    border-top: 1px solid #24282d;
-    padding-top: 5px;
+  .chart-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: #14171b;
+    border: 1px solid #3c4248;
+    border-radius: 2px;
+    padding: 5px 7px;
     font-size: 11px;
+    color: var(--text-primary);
+    z-index: 10;
+    display: none;
+    min-width: 138px;
+  }
+
+  .tooltip-time {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 2px;
+    margin-bottom: 3px;
+  }
+
+  .tooltip-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    line-height: 1.45;
+  }
+
+  .tooltip-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 4px 10px 2px;
+    border-top: 1px solid #202428;
+    margin-top: 4px;
   }
 
   .legend-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-  .legend-left {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 5px;
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
   }
-  .legend-line {
+
+  .legend-item.dimmed {
+    opacity: 0.35;
+  }
+
+  .legend-swatch {
     width: 10px;
     height: 2px;
     display: inline-block;
   }
+
   .legend-val {
     color: var(--text-primary);
-  }
-  .legend-item.err .legend-val {
-    color: var(--red);
-    font-weight: 600;
-  }
-
-  /* 8x GPU Cards Grid */
-  .gpu-cards-panel .panel-body {
-    padding: 8px;
-  }
-
-  .gpu-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-  }
-
-  .gpu-card {
-    background-color: var(--bg-card);
-    border: 1px solid var(--border-color);
-    border-radius: 2px;
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    transition: border-color 0.15s, background-color 0.15s;
-  }
-
-  .gpu-card.card-warn {
-    border-color: var(--orange);
-    background-color: rgba(255, 152, 48, 0.05);
-  }
-
-  .gpu-card.card-crit {
-    border-color: var(--red);
-    background-color: rgba(242, 73, 92, 0.08);
-  }
-
-  .gpu-card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    border-bottom: 1px solid #22262b;
-    padding-bottom: 5px;
-  }
-
-  .gpu-id-group {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-  }
-
-  .gpu-name {
-    font-weight: 700;
-    font-size: 12px;
-    color: #fff;
-  }
-
-  .gpu-bus {
+    font-family: var(--font-mono);
     font-size: 10px;
-    color: var(--text-muted);
   }
 
-  .gpu-badge {
-    font-size: 10px;
-    font-weight: 600;
-    padding: 1px 5px;
-    border-radius: 2px;
-    border: 1px solid transparent;
-  }
-  .gpu-badge.ok {
-    color: var(--green);
-    border-color: rgba(115, 191, 105, 0.35);
-    background: rgba(115, 191, 105, 0.08);
-  }
-  .gpu-badge.warn {
-    color: var(--orange);
-    border-color: rgba(255, 152, 48, 0.45);
-    background: rgba(255, 152, 48, 0.1);
-  }
-  .gpu-badge.crit {
-    color: var(--red);
-    border-color: rgba(242, 73, 92, 0.55);
-    background: rgba(242, 73, 92, 0.15);
+  /* 底部单卡表格 */
+  .table-wrap {
+    overflow-x: auto;
+    padding: 4px 0 2px;
   }
 
-  .gpu-metrics {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .metric-row {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .metric-top {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-  }
-  .metric-lbl {
-    color: var(--text-secondary);
-  }
-  .metric-num {
-    color: var(--text-primary);
-    font-weight: 600;
-  }
-  .metric-num.danger { color: var(--red); }
-  .metric-num.warn { color: var(--orange); }
-
-  .bar-track {
+  table {
     width: 100%;
-    height: 4px;
-    background-color: #23272d;
-    border-radius: 1px;
-    overflow: hidden;
-  }
-  .bar-fill {
-    height: 100%;
-    background-color: var(--green);
-    transition: width 0.35s ease;
-  }
-
-  .gpu-card-foot {
-    display: flex;
-    justify-content: space-between;
-    font-size: 10px;
-    color: var(--text-muted);
-    border-top: 1px solid #202429;
-    padding-top: 4px;
-  }
-
-  /* Right SOP Panel */
-  .sop-column {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .sop-panel {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .sop-body {
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    overflow-y: auto;
-  }
-
-  .alert-banner {
-    border: 1px solid var(--border-color);
-    background-color: var(--bg-canvas);
-    border-left: 3px solid var(--green);
-    padding: 9px 10px;
-    border-radius: 2px;
-  }
-  .alert-banner.warn { border-left-color: var(--orange); }
-  .alert-banner.crit { border-left-color: var(--red); background-color: rgba(242, 73, 92, 0.06); }
-
-  .alert-title {
+    border-collapse: collapse;
     font-size: 12px;
-    font-weight: 700;
-    color: #fff;
-    margin-bottom: 3px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
   }
-  .alert-desc {
-    font-size: 12px;
+
+  thead th {
+    text-align: left;
+    font-weight: 500;
     color: var(--text-secondary);
-    line-height: 1.45;
-  }
-
-  .sop-section-title {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
     font-size: 11px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    border-bottom: 1px solid var(--border-color);
-    padding-bottom: 4px;
   }
 
-  .sop-steps {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  thead th.num-col,
+  tbody td.num-col {
+    text-align: right;
   }
 
-  .sop-step {
-    background-color: var(--bg-canvas);
-    border: 1px solid var(--border-color);
-    border-radius: 2px;
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .sop-step-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-  }
-
-  .step-num {
-    background-color: #262b32;
+  tbody td {
+    padding: 6px 10px;
+    border-bottom: 1px solid #22262b;
+    white-space: nowrap;
     color: var(--text-primary);
-    font-size: 11px;
-    font-weight: 700;
-    width: 18px;
-    height: 18px;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  tbody tr:hover {
+    background: var(--bg-hover);
+  }
+
+  tbody tr.row-err td {
+    color: var(--text-muted);
+  }
+
+  .gpu-id {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    border-radius: 2px;
-    flex-shrink: 0;
-    margin-top: 1px;
+    gap: 6px;
+    font-weight: 500;
   }
 
-  .step-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-primary);
+  .gpu-color-bar {
+    width: 3px;
+    height: 11px;
+    display: inline-block;
   }
 
-  .step-detail {
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    line-height: 1.45;
-  }
+  .cell-warn { color: var(--status-warn) !important; }
+  .cell-err { color: var(--status-err) !important; }
+  .cell-muted { color: var(--text-muted) !important; }
 
-  .cmd-block {
-    background-color: #090a0c;
-    border: 1px solid #262b30;
-    border-radius: 2px;
-    padding: 6px 8px;
+  .state-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     font-size: 11px;
-    color: #9cdcfe;
-    overflow-x: auto;
-    white-space: pre-wrap;
-    word-break: break-all;
-    position: relative;
-  }
-
-  .log-box {
-    background-color: #090a0c;
-    border: 1px solid var(--border-color);
-    border-radius: 2px;
-    padding: 8px;
-    font-size: 11px;
-    color: var(--text-secondary);
-    max-height: 150px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .log-line.err { color: var(--red); }
-  .log-line.warn { color: var(--orange); }
-  .log-line.ok { color: var(--green); }
-
-  /* Responsive */
-  @media (max-width: 1280px) {
-    .workspace {
-      grid-template-columns: 1fr 300px;
-    }
-    .gpu-grid {
-      grid-template-columns: repeat(2, 1fr);
-    }
   }
 
   @media (max-width: 1024px) {
-    .workspace {
-      grid-template-columns: 1fr;
+    .stat-row {
+      grid-template-columns: repeat(2, 1fr);
     }
     .charts-grid {
       grid-template-columns: 1fr;
-    }
-    .kpi-strip {
-      grid-template-columns: repeat(2, 1fr);
-    }
-    .topbar {
-      height: auto;
-      padding: 8px 12px;
-      flex-wrap: wrap;
     }
   }
 </style>
 </head>
 <body>
-<div class="app-shell">
-  <!-- Top Header -->
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand-mark">
-        <div class="brand-icon"><span></span><span></span><span></span><span></span></div>
-        <span>DCGM Monitor</span>
+<div class="dashboard">
+  <!-- 顶部工具栏 -->
+  <header class="toolbar">
+    <div class="toolbar-left">
+      <div class="title-wrap">
+        <span class="status-dot" id="node-status-dot"></span>
+        <span>GPU 监控 · gpu-node-04</span>
       </div>
-      <div class="divider-v"></div>
-      <span class="node-tag mono">gpu-node-04</span>
-      <span class="spec-tag mono">8x NVIDIA H100 80GB HBM3 | Driver 550.54.15 | CUDA 12.4</span>
-      <div id="node-status-pill" class="status-pill ok">
-        <span class="status-dot"></span>
-        <span id="node-status-text">HEALTHY · TRAINING</span>
-      </div>
+      <span class="meta-tag">8× NVIDIA A100-SXM4-80GB · Driver 535.129.03 · CUDA 12.2</span>
     </div>
-
-    <div class="topbar-right">
-      <span class="refresh-badge mono" id="clock-badge">1s · 60s window</span>
-      <div class="scenario-group" role="group" aria-label="故障场景切换">
-        <button class="scenario-btn active" data-mode="normal">正常训练</button>
-        <button class="scenario-btn" data-mode="thermal">过热降频</button>
-        <button class="scenario-btn" data-mode="nccl">NCCL 卡死</button>
-        <button class="scenario-btn" data-mode="drop">单卡掉卡</button>
+    <div class="toolbar-right">
+      <div class="btn-group" role="group" aria-label="故障场景切换">
+        <button class="btn-scenario active" data-mode="normal">正常</button>
+        <button class="btn-scenario" data-mode="overheat">过热降频</button>
+        <button class="btn-scenario" data-mode="nccl">NCCL 卡死</button>
+        <button class="btn-scenario" data-mode="drop">掉卡</button>
       </div>
+      <span class="refresh-tag num" id="clock-tag">最近 3 分钟 · 1s</span>
     </div>
   </header>
 
-  <!-- Main Workspace -->
-  <main class="workspace">
-    <!-- Left Monitoring Column -->
-    <section class="main-column">
-      <!-- Top KPI Strip -->
-      <div class="kpi-strip">
-        <div class="kpi-box" id="kpi-util-box">
-          <span class="kpi-label">Cluster Avg SM Util</span>
-          <span class="kpi-val mono" id="kpi-util">96.2%</span>
-          <span class="kpi-sub mono" id="kpi-util-sub">8/8 GPUs active</span>
-        </div>
-        <div class="kpi-box" id="kpi-mem-box">
-          <span class="kpi-label">Total VRAM Allocated</span>
-          <span class="kpi-val mono" id="kpi-mem">574.4 / 640 GB</span>
-          <span class="kpi-sub mono" id="kpi-mem-sub">89.8% HBM3 occupancy</span>
-        </div>
-        <div class="kpi-box" id="kpi-temp-box">
-          <span class="kpi-label">Max GPU Core Temp</span>
-          <span class="kpi-val mono" id="kpi-temp">72.4 °C</span>
-          <span class="kpi-sub mono" id="kpi-temp-sub">Throttle limit: 88°C</span>
-        </div>
-        <div class="kpi-box" id="kpi-power-box">
-          <span class="kpi-label">Node GPU Power Draw</span>
-          <span class="kpi-val mono" id="kpi-power">5,082 W</span>
-          <span class="kpi-sub mono" id="kpi-power-sub">Cap: 5,600 W (8x700W)</span>
-        </div>
-        <div class="kpi-box" id="kpi-health-box">
-          <span class="kpi-label">Xid / Thermal Events</span>
-          <span class="kpi-val mono" id="kpi-events">0</span>
-          <span class="kpi-sub mono" id="kpi-events-sub">NVLink 4.0: 900 GB/s OK</span>
-        </div>
+  <!-- 单行排查提示 -->
+  <div class="hint-bar" id="hint-bar">
+    <span class="hint-label">排查提示</span>
+    <span class="hint-text" id="hint-text">各卡负载与温度处于稳态区间，未检测到 Xid 或时钟降频事件。</span>
+  </div>
+
+  <!-- 顶部 Stat 面板 -->
+  <section class="stat-row">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">平均 GPU 利用率</span>
+        <span class="panel-metric">DCGM_FI_DEV_GPU_UTIL</span>
       </div>
-
-      <!-- 4 Time-Series Charts -->
-      <div class="charts-grid">
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">GPU SM Utilization (%)</span>
-            <span class="panel-meta mono" id="meta-util">Avg: 96.2%</span>
-          </div>
-          <div class="chart-body">
-            <div class="canvas-wrap"><canvas id="chart-util"></canvas></div>
-            <div class="chart-legend mono" id="legend-util"></div>
-          </div>
+      <div class="stat-body">
+        <div class="stat-value-wrap">
+          <span class="stat-value num" id="stat-util">--</span>
+          <span class="stat-unit">%</span>
         </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">HBM3 Memory Usage (GB / 80GB)</span>
-            <span class="panel-meta mono" id="meta-mem">Avg: 71.8 GB</span>
-          </div>
-          <div class="chart-body">
-            <div class="canvas-wrap"><canvas id="chart-mem"></canvas></div>
-            <div class="chart-legend mono" id="legend-mem"></div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">GPU Core Temperature (°C)</span>
-            <span class="panel-meta mono" id="meta-temp">Max: 72.4 °C</span>
-          </div>
-          <div class="chart-body">
-            <div class="canvas-wrap"><canvas id="chart-temp"></canvas></div>
-            <div class="chart-legend mono" id="legend-temp"></div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">GPU Power Draw (W / 700W TDP)</span>
-            <span class="panel-meta mono" id="meta-power">Total: 5082 W</span>
-          </div>
-          <div class="chart-body">
-            <div class="canvas-wrap"><canvas id="chart-power"></canvas></div>
-            <div class="chart-legend mono" id="legend-power"></div>
-          </div>
-        </div>
+        <span class="stat-sub num" id="stat-util-sub">在线 8/8</span>
       </div>
+    </div>
 
-      <!-- 8 GPU Cards -->
-      <div class="panel gpu-cards-panel">
-        <div class="panel-header">
-          <span class="panel-title">Per-GPU Telemetry (gpu-node-04 · HGX H100 8-GPU Baseboard)</span>
-          <span class="panel-meta mono" id="card-summary-meta">Job: llama3-70b-pretrain-run14</span>
-        </div>
-        <div class="panel-body">
-          <div class="gpu-grid" id="gpu-grid"></div>
-        </div>
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">平均显存已用</span>
+        <span class="panel-metric">DCGM_FI_DEV_FB_USED</span>
       </div>
-    </section>
+      <div class="stat-body">
+        <div class="stat-value-wrap">
+          <span class="stat-value num" id="stat-mem">--</span>
+          <span class="stat-unit">GiB</span>
+        </div>
+        <span class="stat-sub num" id="stat-mem-sub">总计 -- / 640 GiB</span>
+      </div>
+    </div>
 
-    <!-- Right SOP Runbook Column -->
-    <aside class="sop-column">
-      <div class="panel sop-panel">
-        <div class="panel-header">
-          <span class="panel-title">On-Call Runbook / 排查 SOP</span>
-          <span class="panel-meta mono" id="sop-code">SOP-OK-00</span>
-        </div>
-        <div class="sop-body" id="sop-body">
-          <!-- Dynamically populated -->
-        </div>
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">最高核心温度</span>
+        <span class="panel-metric">DCGM_FI_DEV_GPU_TEMP</span>
       </div>
-    </aside>
-  </main>
+      <div class="stat-body">
+        <div class="stat-value-wrap">
+          <span class="stat-value num" id="stat-temp">--</span>
+          <span class="stat-unit">°C</span>
+        </div>
+        <span class="stat-sub num" id="stat-temp-sub">降频阈值 83°C</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">节点 GPU 总功耗</span>
+        <span class="panel-metric">DCGM_FI_DEV_POWER_USAGE</span>
+      </div>
+      <div class="stat-body">
+        <div class="stat-value-wrap">
+          <span class="stat-value num" id="stat-power">--</span>
+          <span class="stat-unit">W</span>
+        </div>
+        <span class="stat-sub num" id="stat-power-sub">上限 3,200 W</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 中部 2x2 时序图 -->
+  <section class="charts-grid">
+    <div class="panel chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">GPU 利用率 (%)</span>
+        <span class="panel-metric">DCGM_FI_DEV_GPU_UTIL</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart-util"></canvas>
+        <div class="chart-tooltip" id="tip-util"></div>
+      </div>
+      <div class="legend-bar" id="legend-util"></div>
+    </div>
+
+    <div class="panel chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">显存已用 (GiB)</span>
+        <span class="panel-metric">DCGM_FI_DEV_FB_USED</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart-mem"></canvas>
+        <div class="chart-tooltip" id="tip-mem"></div>
+      </div>
+      <div class="legend-bar" id="legend-mem"></div>
+    </div>
+
+    <div class="panel chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">核心温度 (°C)</span>
+        <span class="panel-metric">DCGM_FI_DEV_GPU_TEMP</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart-temp"></canvas>
+        <div class="chart-tooltip" id="tip-temp"></div>
+      </div>
+      <div class="legend-bar" id="legend-temp"></div>
+    </div>
+
+    <div class="panel chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">单卡功耗 (W)</span>
+        <span class="panel-metric">DCGM_FI_DEV_POWER_USAGE</span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="chart-power"></canvas>
+        <div class="chart-tooltip" id="tip-power"></div>
+      </div>
+      <div class="legend-bar" id="legend-power"></div>
+    </div>
+  </section>
+
+  <!-- 底部 nvidia-smi 风格单卡状态表 -->
+  <section class="panel">
+    <div class="panel-header">
+      <span class="panel-title">单卡明细 (nvidia-smi)</span>
+      <span class="panel-metric">采样间隔 1s</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>GPU</th>
+            <th>PCI Bus-Id</th>
+            <th class="num-col">利用率</th>
+            <th class="num-col">核心温度</th>
+            <th class="num-col">显存已用 / 总量</th>
+            <th class="num-col">功耗 / 上限</th>
+            <th class="num-col">SM 时钟</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody id="gpu-table-body"></tbody>
+      </table>
+    </div>
+  </section>
 </div>
 
 <script>
 (() => {
-  const GPU_COUNT = 8;
-  const HISTORY_LEN = 60;
-  const BUS_IDS = [
-    "0000:18:00.0", "0000:2a:00.0", "0000:3b:00.0", "0000:53:00.0",
-    "0000:8b:00.0", "0000:9d:00.0", "0000:af:00.0", "0000:c1:00.0"
-  ];
+  const NUM_GPUS = 8;
+  const HISTORY_LEN = 180; // 最近 3 分钟，1 秒 1 点
+  const MEM_TOTAL_GIB = 80;
+  const POWER_CAP_W = 400;
+
+  // Grafana 经典低饱和调色板
   const GPU_COLORS = [
-    "#73bf69", "#5794f2", "#fade2a", "#f2495c",
-    "#ff9830", "#b877d9", "#8ab8ff", "#37872d"
+    '#73bf69', // 绿
+    '#5794f2', // 蓝
+    '#eab839', // 黄
+    '#e0752d', // 橙
+    '#b877d9', // 紫
+    '#56a64b', // 深绿
+    '#70dbed', // 青
+    '#e24d42'  // 红
   ];
 
-  let currentMode = "normal";
-  let tickCount = 0;
+  const BUS_IDS = [
+    '00000000:10:00.0',
+    '00000000:13:00.0',
+    '00000000:41:00.0',
+    '00000000:44:00.0',
+    '00000000:90:00.0',
+    '00000000:93:00.0',
+    '00000000:C1:00.0',
+    '00000000:C4:00.0'
+  ];
 
-  // Current instantaneous state per GPU
-  const state = Array.from({ length: GPU_COUNT }, (_, i) => ({
-    id: i,
-    util: 95 + Math.random() * 3,
-    mem: 71.5 + Math.random() * 0.8,
-    temp: 68 + (i % 4) * 1.2 + Math.random() * 2,
-    power: 625 + Math.random() * 25,
-    smClock: 1830,
-    throttle: "None",
-    status: "OK",
+  const SCENARIOS = {
+    normal: {
+      level: 'ok',
+      hint: '各卡负载与温度处于稳态区间，AllReduce 同步波动正常，未检测到 Xid 或时钟降频事件。'
+    },
+    overheat: {
+      level: 'warn',
+      hint: 'GPU 3 触发硬件热降频 (HW Thermal Slowdown, 86°C+)，SM 时钟降至 ~1035 MHz 并拖慢同机训练步长；建议检查 4U 机箱风道及风扇转速。'
+    },
+    nccl: {
+      level: 'err',
+      hint: 'GPU 5 计算核零负载且功耗跌至待机 (~76W)，其余 7 卡呈 100% 忙等低功耗 (~142W) — 典型 NCCL AllReduce 卡死特征，请检查 <code>NCCL_DEBUG=INFO</code> 及 IB 链路。'
+    },
+    drop: {
+      level: 'err',
+      hint: 'GPU 6 脱离 PCIe 总线 (<code>Xid 79: GPU has fallen off the bus</code>)，训练进程已中断，需排查 PCIe/NVLink 硬件或尝试节点冷重启。'
+    }
+  };
+
+  let currentMode = 'normal';
+  let tickCount = 0;
+  let modeTick = 0;
+
+  // 每卡连续状态（用于平滑演进，保证曲线符合物理/运维规律）
+  const gpuState = Array.from({ length: NUM_GPUS }, (_, i) => ({
+    util: 92 + (Math.random() - 0.5) * 3,
+    mem: 69.2 + (i % 3) * 0.4 + (Math.random() - 0.5) * 0.2,
+    temp: 64 + (i === 3 || i === 4 ? 4 : i % 2) + (Math.random() - 0.5),
+    power: 345 + (Math.random() - 0.5) * 14,
+    smClock: 1410,
+    status: 'OK',
     offline: false
   }));
 
-  // Rolling 60s history per metric -> [gpuIdx][sampleIdx]
+  // 历史环形数据
+  const timestamps = [];
   const history = {
-    util: Array.from({ length: GPU_COUNT }, () => []),
-    mem: Array.from({ length: GPU_COUNT }, () => []),
-    temp: Array.from({ length: GPU_COUNT }, () => []),
-    power: Array.from({ length: GPU_COUNT }, () => [])
+    util: Array.from({ length: NUM_GPUS }, () => []),
+    mem: Array.from({ length: NUM_GPUS }, () => []),
+    temp: Array.from({ length: NUM_GPUS }, () => []),
+    power: Array.from({ length: NUM_GPUS }, () => [])
   };
 
-  // Event log buffer
-  const eventLogs = [];
-  function pushLog(level, msg) {
-    const now = new Date();
-    const ts = now.toTimeString().split(" ")[0];
-    eventLogs.unshift({ ts, level, msg });
-    if (eventLogs.length > 18) eventLogs.pop();
-  }
+  // 每张图表独立的隐藏序列开关与悬浮索引
+  const hiddenSeries = new Set();
+  const hoverState = { util: null, mem: null, temp: null, power: null };
 
-  // SOP Runbook Definitions
-  const SOP_DATA = {
-    normal: {
-      code: "SOP-NOMINAL",
-      severity: "ok",
-      bannerTitle: "集群状态正常 · 训练吞吐稳定",
-      bannerDesc: "8 张 H100 SXM GPU 满载运行，SM 利用率 94%~98%，HBM3 显存稳定占用 ~72GB，无降频及 Xid 报错。",
-      steps: [
-        {
-          title: "常规巡检：确认 GPU 拓扑与时钟频率",
-          detail: "抽检所有卡是否均运行在 P0 状态及正常 Boost 时钟（H100 SXM ~1830-1980 MHz），无 ECC Double-Bit Error。",
-          cmd: "nvidia-smi -q -d CLOCK,ECC,PERFORMANCE | grep -E 'GPU 0000|SM Clock|Double Bit|Performance State'"
-        },
-        {
-          title: "检查 NVLink 与 RoCE/IB 通信带宽",
-          detail: "确认卡间 NVLink 4.0 链路处于 Active 状态，无重传或链路降速。",
-          cmd: "nvidia-smi nvlink -s | grep -v 'Inactive'"
-        },
-        {
-          title: "核对训练 Step Time 与 MFU",
-          detail: "比对日志中的 Step 耗时方差，确保无 Straggler（慢卡）拖累全局 AllReduce。",
-          cmd: "tail -n 20 /var/log/train/llama3_70b.log | grep -i 'step_time'"
-        }
-      ]
-    },
-    thermal: {
-      code: "SOP-THERM-02",
-      severity: "warn",
-      bannerTitle: "告警：GPU 过热触发硬件降频 (SW/HW Thermal Slowdown)",
-      bannerDesc: "GPU 2、GPU 5 核心温度突破 90°C 阈值，触发保护性降频，SM 时钟跌至 ~1150 MHz，受 DDP 同步木桶效应影响，全卡利用率跌至 55%~70%。",
-      steps: [
-        {
-          title: "1. 确认降频原因位 (Clocks Event Reasons)",
-          detail: "实时观测温度与降频标志位，确认是否出现 HW Thermal Slowdown = Active。",
-          cmd: "nvidia-smi dmon -s pct -d 1\nnvidia-smi -q -d CLOCK | grep -A 6 'Clocks Event Reasons'"
-        },
-        {
-          title: "2. 检查液冷/风冷节点硬件传感器 (IPMI / Redfish)",
-          detail: "检查节点进水/回水温度、CDU 流量或机箱风扇 RPM，排查 GPU 2/5 槽位散热冷头接触或风道遮挡问题。",
-          cmd: "ipmitool sdr type Fan\nipmitool sdr type Temperature | grep -iE 'GPU|Inlet|Exhaust|Coolant'"
-        },
-        {
-          title: "3. 临时止血：限制单卡功耗上限 (Power Cap)",
-          detail: "若无法立即迁移任务，可临时将过热卡功耗墙从 700W 下调至 550W，换取温度回落至安全区并避免宕机。",
-          cmd: "sudo nvidia-smi -i 2,5 -pl 550"
-        },
-        {
-          title: "4. 优雅驱逐并报修硬件 (Cordon & Drain)",
-          detail: "在调度器标记节点不可调度，保存 Checkpoint 后迁移任务，通知 IDC 核查热界面材料或冷板。",
-          cmd: "kubectl cordon gpu-node-04 && scontrol update NodeName=gpu-node-04 State=DRAIN Reason='GPU2/5 Thermal Throttle'"
-        }
-      ]
-    },
-    nccl: {
-      code: "SOP-NCCL-04",
-      severity: "crit",
-      bannerTitle: "严重告警：NCCL 集合通信卡死 (AllReduce Hang)",
-      bannerDesc: "全卡 SM 利用率骤降至 0%，功耗回落至 ~72W 待机水平，但 71.8 GB 显存仍被训练进程死锁占用。典型表现为网络丢包、IB 链路闪断或 Rank 间逻辑不一致。",
-      steps: [
-        {
-          title: "1. 确认进程存活状态与显存占用",
-          detail: "检查训练 PID 是否处于 D/S 状态，确认没有发生 OOMKilled，排除单进程崩溃导致的假死。",
-          cmd: "nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv\nps aux | grep torchrun"
-        },
-        {
-          title: "2. 检查 InfiniBand / RoCE 网卡链路与丢包计数",
-          detail: "重点检查 mlx5 网卡是否出现 link down、PFC 死锁或大量 port_rcv_errors。",
-          cmd: "ibstat | grep -E 'State|Rate|Physical'\nethtool -S eth0 | grep -iE 'err|drop|pause'"
-        },
-        {
-          title: "3. 对卡死 Python 进程抓取调用栈 (py-spy)",
-          detail: "在不杀进程的情况下 dump 所有 Rank 的 Python/C++ 堆栈，定位卡在哪个 Collective (AllReduce/AllGather)。",
-          cmd: "for pid in $(pgrep -f train.py); do echo \"=== $pid ===\"; py-spy dump --pid $pid | head -n 30; done"
-        },
-        {
-          title: "4. 清理僵尸进程并开启 NCCL 调试日志重启",
-          detail: "确认栈停在 ncclCommAbort / poll 后强杀残留进程，配置超时及调试变量从最近 Checkpoint 恢复。",
-          cmd: "pkill -9 -f torchrun\nexport NCCL_DEBUG=INFO NCCL_ASYNC_ERROR_HANDLING=1 TORCH_NCCL_BLOCKING_WAIT=1"
-        }
-      ]
-    },
-    drop: {
-      code: "SOP-XID79-03",
-      severity: "crit",
-      bannerTitle: "致命故障：GPU 3 掉卡离线 (Xid 79: Fallen off the bus)",
-      bannerDesc: "GPU 3 (0000:53:00.0) PCIe 总线失联，遥测数据全部归零。其余 7 张卡因等待 GPU 3 集合通信响应而集体挂起（Util=0%，显存未释放）。",
-      steps: [
-        {
-          title: "1. 检索内核日志中的 Xid 错误码",
-          detail: "确认是否为 Xid 79 (GPU has fallen off the bus) 或伴随 PCIe AER / Surprise Link Down。",
-          cmd: "dmesg -T | grep -iE 'NVRM: Xid| fallen off|PCIe Bus Error'\n# 预期输出: NVRM: Xid (PCI:0000:53:00): 79, pid='<unknown>'"
-        },
-        {
-          title: "2. 确认 PCIe 设备树是否已丢失该卡",
-          detail: "通过 lspci 检查 0000:53:00.0 是否显示为 (rev ff) 或完全消失。",
-          cmd: "lspci -nn | grep -i nvidia\nlspci -vvv -s 53:00.0 | grep -iE 'LnkSta|DevSta'"
-        },
-        {
-          title: "3. 立即终止挂起任务并隔离故障节点",
-          detail: "掉卡属于硬件/供电/PCIe 链路级故障，不可热恢复！立即停止训练任务防止浪费其余 7 卡算力。",
-          cmd: "pkill -9 -f train.py\nkubectl cordon gpu-node-04"
-        },
-        {
-          title: "4. 收集日志并执行节点冷重启 / 硬件换卡",
-          detail: "生成 nvidia-bug-report 供厂商分析，尝试带电重启（Cold Power Cycle）；若复现 Xid 79 需更换 OAM 模组或检查 HGX 底板供电。",
-          cmd: "sudo nvidia-bug-report.sh --output-file /tmp/bug-node04-gpu3.log.gz\nsudo ipmitool chassis power cycle"
-        }
-      ]
-    }
-  };
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
 
-  // Helper: smooth approach
-  function approach(curr, target, factor, noise = 0) {
-    return curr + (target - curr) * factor + (Math.random() - 0.5) * noise;
-  }
-
-  function clamp(val, min, max) {
-    return Math.max(min, Math.min(max, val));
-  }
-
-  // Advance simulation by 1 second
-  function stepSimulation() {
+  function stepSimulation(ts) {
     tickCount++;
+    modeTick++;
 
-    for (let i = 0; i < GPU_COUNT; i++) {
-      const g = state[i];
+    // 模拟分布式训练周期性的梯度同步微小抖动
+    const syncDip = (tickCount % 17 === 0) ? -7 : 0;
 
-      if (currentMode === "normal") {
-        g.offline = false;
-        g.throttle = "None";
-        g.status = "OK";
-        const baseTemp = 68 + (i % 4) * 1.4;
-        g.util = clamp(approach(g.util, 96 + Math.sin(tickCount * 0.4 + i) * 1.5, 0.5, 2.2), 90, 99.5);
-        g.mem = clamp(approach(g.mem, 71.8 + (i % 3) * 0.2, 0.4, 0.15), 68, 75);
-        g.temp = clamp(approach(g.temp, baseTemp, 0.25, 0.8), 60, 77);
-        g.power = clamp(approach(g.power, 635 + (g.util - 95) * 8, 0.45, 16), 560, 685);
-        g.smClock = Math.round(1860 + (Math.random() - 0.5) * 30);
-      } else if (currentMode === "thermal") {
-        g.offline = false;
-        const isHotSpot = (i === 2 || i === 5);
-        const targetTemp = isHotSpot ? 93.2 : 84.5;
-        g.temp = clamp(approach(g.temp, targetTemp, 0.28, 1.1), 65, 97);
+    for (let i = 0; i < NUM_GPUS; i++) {
+      const s = gpuState[i];
+      const noise = () => (Math.random() - 0.5);
 
-        if (g.temp >= 89) {
-          g.throttle = "HW_THERM";
-          g.status = "CRIT";
-          g.util = clamp(approach(g.util, 58 + Math.sin(tickCount * 0.8 + i) * 7, 0.4, 5.0), 42, 76);
-          g.power = clamp(approach(g.power, 455, 0.35, 20), 390, 520);
-          g.smClock = Math.round(1140 + (Math.random() - 0.5) * 75);
-        } else if (g.temp >= 83) {
-          g.throttle = "SW_THERM";
-          g.status = "WARN";
-          g.util = clamp(approach(g.util, 66 + Math.sin(tickCount * 0.6) * 4, 0.35, 3.5), 50, 82);
-          g.power = clamp(approach(g.power, 515, 0.35, 15), 450, 570);
-          g.smClock = Math.round(1420 + (Math.random() - 0.5) * 60);
-        } else {
-          g.throttle = "None";
-          g.status = "OK";
-          g.util = clamp(approach(g.util, 72, 0.3, 3.0), 55, 92);
-          g.power = clamp(approach(g.power, 540, 0.3, 15), 480, 620);
-          g.smClock = 1650;
-        }
-        g.mem = clamp(approach(g.mem, 71.8, 0.3, 0.1), 70, 74);
-      } else if (currentMode === "nccl") {
-        g.offline = false;
-        g.throttle = "IDLE_HANG";
-        g.status = "CRIT";
-        g.util = clamp(approach(g.util, 0.2, 0.7, 0.4), 0, 1.5);
-        g.mem = clamp(approach(g.mem, 71.8, 0.3, 0.05), 71.2, 72.4); // VRAM still pinned!
-        g.power = clamp(approach(g.power, 72, 0.55, 3.0), 65, 84);
-        g.temp = clamp(approach(g.temp, 49 + (i % 3) * 1.2, 0.16, 0.5), 44, 78);
-        g.smClock = 210;
-      } else if (currentMode === "drop") {
+      if (currentMode === 'normal') {
+        s.offline = false;
+        const targetUtil = clamp(93 + syncDip + noise() * 4, 78, 99);
+        const targetMem = 69.4 + (i % 2) * 0.3 + Math.sin(tickCount / 15 + i) * 0.15;
+        const targetTemp = 64 + (i === 3 || i === 4 ? 3.5 : (i % 3)) + (targetUtil - 90) * 0.15 + noise() * 0.6;
+        const targetPower = 70 + (targetUtil / 100) * 295 + noise() * 10;
+
+        s.util = lerp(s.util, targetUtil, 0.45);
+        s.mem = lerp(s.mem, targetMem, 0.25);
+        s.temp = lerp(s.temp, targetTemp, 0.2);
+        s.power = lerp(s.power, targetPower, 0.4);
+        s.smClock = Math.round(lerp(s.smClock, 1410 + noise() * 15, 0.4));
+        s.status = '正常';
+      } else if (currentMode === 'overheat') {
+        s.offline = false;
         if (i === 3) {
-          // GPU 3 fell off the bus
-          g.offline = true;
-          g.throttle = "XID_79";
-          g.status = "CRIT";
-          g.util = 0;
-          g.mem = 0;
-          g.temp = 0;
-          g.power = 0;
-          g.smClock = 0;
+          // GPU 3 过热并触发降频
+          const targetTemp = 87.5 + noise() * 1.2;
+          s.temp = lerp(s.temp, targetTemp, 0.22);
+          // 降频后时钟和功耗下降，利用率震荡下降
+          const targetPower = 248 + noise() * 12;
+          const targetUtil = 74 + noise() * 8;
+          s.power = lerp(s.power, targetPower, 0.35);
+          s.util = lerp(s.util, targetUtil, 0.35);
+          s.mem = lerp(s.mem, 69.5, 0.2);
+          s.smClock = Math.round(lerp(s.smClock, 1020 + noise() * 30, 0.35));
+          s.status = s.temp >= 83 ? '热降频 (SW/HW)' : '偏高';
+        } else if (i === 4) {
+          // 相邻卡受热影响略微升温
+          const targetTemp = 79.5 + noise() * 1.0;
+          s.temp = lerp(s.temp, targetTemp, 0.18);
+          const targetUtil = 76 + noise() * 6; // 被 straggler 拖慢
+          s.util = lerp(s.util, targetUtil, 0.35);
+          s.power = lerp(s.power, 70 + (targetUtil / 100) * 285 + noise() * 10, 0.35);
+          s.mem = lerp(s.mem, 69.6, 0.2);
+          s.smClock = Math.round(lerp(s.smClock, 1380 + noise() * 15, 0.35));
+          s.status = '受拖慢';
         } else {
-          // Other GPUs stall waiting for rank 3
-          g.offline = false;
-          g.throttle = "NCCL_WAIT";
-          g.status = "WARN";
-          g.util = clamp(approach(g.util, 0, 0.75, 0.2), 0, 0.8);
-          g.mem = clamp(approach(g.mem, 71.8, 0.3, 0.04), 71.2, 72.3);
-          g.power = clamp(approach(g.power, 70, 0.55, 2.5), 64, 80);
-          g.temp = clamp(approach(g.temp, 48 + (i % 3), 0.16, 0.4), 43, 76);
-          g.smClock = 210;
+          // 其余卡在等 GPU 3 barrier，利用率同步降到 ~76%
+          const targetUtil = 76 + noise() * 5;
+          s.util = lerp(s.util, targetUtil, 0.35);
+          s.temp = lerp(s.temp, 62 + (i % 3) + noise() * 0.6, 0.2);
+          s.power = lerp(s.power, 70 + (targetUtil / 100) * 280 + noise() * 10, 0.35);
+          s.mem = lerp(s.mem, 69.2 + (i % 2) * 0.3, 0.2);
+          s.smClock = Math.round(lerp(s.smClock, 1410 + noise() * 15, 0.35));
+          s.status = '受拖慢';
+        }
+      } else if (currentMode === 'nccl') {
+        s.offline = false;
+        if (i === 5) {
+          // GPU 5 卡死或掉队：计算利用率 0%，显存仍占满，功耗跌至待机，逐渐降温
+          s.util = lerp(s.util, 0, 0.6);
+          if (s.util < 0.4) s.util = 0;
+          s.mem = lerp(s.mem, 69.7, 0.15);
+          s.power = lerp(s.power, 76 + noise() * 2, 0.45);
+          s.temp = lerp(s.temp, 46 + noise() * 0.5, 0.12);
+          s.smClock = Math.round(lerp(s.smClock, 210, 0.45));
+          s.status = '无计算 / 超时';
+        } else {
+          // 其余 7 卡进入 NCCL spin-wait：CUDA kernel 100% 轮询但低功耗 (~142W)
+          s.util = lerp(s.util, 100, 0.65);
+          s.mem = lerp(s.mem, 69.4 + (i % 2) * 0.3, 0.15);
+          s.power = lerp(s.power, 142 + noise() * 4, 0.4);
+          s.temp = lerp(s.temp, 52 + (i % 3) + noise() * 0.5, 0.14);
+          s.smClock = Math.round(lerp(s.smClock, 1410, 0.4));
+          s.status = 'NCCL 等待';
+        }
+      } else if (currentMode === 'drop') {
+        if (i === 6) {
+          s.offline = true;
+          s.status = '掉线 (Xid 79)';
+        } else {
+          s.offline = false;
+          // 进程崩溃退出，显存释放回基线 (~0.4 GiB)，利用率 0-1%，功耗待机，缓慢降温
+          s.util = lerp(s.util, Math.max(0, 0.5 + noise()), 0.55);
+          s.mem = lerp(s.mem, 0.42, 0.45);
+          s.power = lerp(s.power, 64 + noise() * 2, 0.45);
+          s.temp = lerp(s.temp, 41 + (i % 2) + noise() * 0.4, 0.12);
+          s.smClock = Math.round(lerp(s.smClock, 210, 0.45));
+          s.status = '空闲';
         }
       }
+    }
 
-      // Record into rolling buffer
-      history.util[i].push(g.util);
-      history.mem[i].push(g.mem);
-      history.temp[i].push(g.temp);
-      history.power[i].push(g.power);
+    timestamps.push(ts);
+    if (timestamps.length > HISTORY_LEN) timestamps.shift();
 
-      if (history.util[i].length > HISTORY_LEN) history.util[i].shift();
-      if (history.mem[i].length > HISTORY_LEN) history.mem[i].shift();
-      if (history.temp[i].length > HISTORY_LEN) history.temp[i].shift();
-      if (history.power[i].length > HISTORY_LEN) history.power[i].shift();
+    for (let i = 0; i < NUM_GPUS; i++) {
+      const s = gpuState[i];
+      history.util[i].push(s.offline ? null : Number(s.util.toFixed(1)));
+      history.mem[i].push(s.offline ? null : Number(s.mem.toFixed(2)));
+      history.temp[i].push(s.offline ? null : Number(s.temp.toFixed(1)));
+      history.power[i].push(s.offline ? null : Number(s.power.toFixed(0)));
+
+      if (history.util[i].length > HISTORY_LEN) {
+        history.util[i].shift();
+        history.mem[i].shift();
+        history.temp[i].shift();
+        history.power[i].shift();
+      }
     }
   }
 
-  // Pre-fill 60s of normal history on boot so charts render full immediately
-  function initHistory() {
-    for (let s = 0; s < HISTORY_LEN; s++) {
-      stepSimulation();
-    }
-    pushLog("ok", "DCGM exporter started on gpu-node-04 (8x H100-SXM5-80GB).");
-    pushLog("ok", "Training job llama3-70b-pretrain-run14 running normally.");
+  // 初始化预填充 180 秒历史数据
+  const now = Date.now();
+  for (let k = HISTORY_LEN - 1; k >= 0; k--) {
+    stepSimulation(now - k * 1000);
   }
 
-  // Canvas Chart Renderer (Grafana Style)
-  function drawChart(canvasId, dataSeries, opts) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas) return;
-    const rect = canvas.parentElement.getBoundingClientRect();
+  function formatTime(ms) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  // 图表配置
+  const CHART_CONFIGS = [
+    {
+      key: 'util',
+      canvasId: 'chart-util',
+      tipId: 'tip-util',
+      legendId: 'legend-util',
+      min: 0,
+      max: 100,
+      ticks: [0, 25, 50, 75, 100],
+      unit: '%',
+      decimals: 1
+    },
+    {
+      key: 'mem',
+      canvasId: 'chart-mem',
+      tipId: 'tip-mem',
+      legendId: 'legend-mem',
+      min: 0,
+      max: 80,
+      ticks: [0, 20, 40, 60, 80],
+      unit: 'GiB',
+      decimals: 1
+    },
+    {
+      key: 'temp',
+      canvasId: 'chart-temp',
+      tipId: 'tip-temp',
+      legendId: 'legend-temp',
+      min: 30,
+      max: 95,
+      ticks: [30, 50, 70, 83, 95],
+      warnLine: 83,
+      unit: '°C',
+      decimals: 1
+    },
+    {
+      key: 'power',
+      canvasId: 'chart-power',
+      tipId: 'tip-power',
+      legendId: 'legend-power',
+      min: 0,
+      max: 420,
+      ticks: [0, 100, 200, 300, 400],
+      unit: 'W',
+      decimals: 0
+    }
+  ];
+
+  // 构建图例
+  function initLegends() {
+    for (const cfg of CHART_CONFIGS) {
+      const container = document.getElementById(cfg.legendId);
+      container.innerHTML = '';
+      for (let i = 0; i < NUM_GPUS; i++) {
+        const item = document.createElement('span');
+        item.className = 'legend-item';
+        item.dataset.gpu = i;
+        item.innerHTML = `
+          <span class="legend-swatch" style="background:${GPU_COLORS[i]}"></span>
+          <span class="num">GPU${i}</span>
+          <span class="legend-val num" id="leg-${cfg.key}-${i}">--</span>
+        `;
+        item.addEventListener('click', () => {
+          if (hiddenSeries.has(i)) {
+            hiddenSeries.delete(i);
+          } else {
+            hiddenSeries.add(i);
+          }
+          syncLegendClasses();
+          drawAllCharts();
+        });
+        container.appendChild(item);
+      }
+    }
+  }
+
+  function syncLegendClasses() {
+    document.querySelectorAll('.legend-item').forEach((el) => {
+      const idx = Number(el.dataset.gpu);
+      el.classList.toggle('dimmed', hiddenSeries.has(idx));
+    });
+  }
+
+  function drawChart(cfg) {
+    const canvas = document.getElementById(cfg.canvasId);
+    const parent = canvas.parentElement;
     const dpr = window.devicePixelRatio || 1;
-    const width = Math.max(200, Math.floor(rect.width));
-    const height = Math.max(120, Math.floor(rect.height));
+    const width = parent.clientWidth - 16;
+    const height = parent.clientHeight - 4;
+    if (width <= 0 || height <= 0) return;
 
-    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
     }
 
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const padLeft = 40;
-    const padRight = 8;
-    const padTop = 8;
-    const padBottom = 18;
-    const plotW = width - padLeft - padRight;
-    const plotH = height - padTop - padBottom;
+    const padL = 38;
+    const padR = 8;
+    const padT = 8;
+    const padB = 20;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+    if (plotW <= 10 || plotH <= 10) return;
 
-    // Background grid
-    ctx.lineWidth = 1;
-    ctx.font = "10px Consolas, monospace";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
+    const yToPx = (val) => padT + plotH - ((val - cfg.min) / (cfg.max - cfg.min)) * plotH;
+    const xToPx = (idx) => padL + (idx / (HISTORY_LEN - 1)) * plotW;
 
-    const ySteps = opts.yTicks;
-    ySteps.forEach((tickVal) => {
-      const ratio = (tickVal - opts.min) / (opts.max - opts.min);
-      const y = Math.round(padTop + plotH - ratio * plotH) + 0.5;
+    // 水平网格线 & Y 轴刻度
+    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
 
-      ctx.strokeStyle = "#23282e";
+    for (const tick of cfg.ticks) {
+      const y = Math.round(yToPx(tick)) + 0.5;
+      const isWarn = cfg.warnLine !== undefined && tick === cfg.warnLine;
+
       ctx.beginPath();
-      ctx.moveTo(padLeft, y);
-      ctx.lineTo(width - padRight, y);
+      ctx.strokeStyle = isWarn ? 'rgba(234, 184, 57, 0.35)' : '#23272c';
+      ctx.lineWidth = 1;
+      if (isWarn) ctx.setLineDash([3, 3]);
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      ctx.fillStyle = "#7b848c";
-      ctx.fillText(tickVal + opts.unitLabel, padLeft - 5, y);
-    });
-
-    // Vertical time grid (-60s, -45s, -30s, -15s, now)
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    const xMarks = [
-      { idx: 0, label: "-60s" },
-      { idx: 15, label: "-45s" },
-      { idx: 30, label: "-30s" },
-      { idx: 45, label: "-15s" },
-      { idx: 59, label: "now" }
-    ];
-    xMarks.forEach((m) => {
-      const x = Math.round(padLeft + (m.idx / (HISTORY_LEN - 1)) * plotW) + 0.5;
-      ctx.strokeStyle = "#1d2126";
-      ctx.beginPath();
-      ctx.moveTo(x, padTop);
-      ctx.lineTo(x, padTop + plotH);
-      ctx.stroke();
-
-      ctx.fillStyle = "#6e7780";
-      ctx.fillText(m.label, m.idx === 59 ? x - 8 : (m.idx === 0 ? x + 10 : x), padTop + plotH + 4);
-    });
-
-    // Optional Threshold Lines
-    if (opts.thresholds) {
-      opts.thresholds.forEach((th) => {
-        const ratio = (th.val - opts.min) / (opts.max - opts.min);
-        const y = Math.round(padTop + plotH - ratio * plotH) + 0.5;
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = th.color;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(padLeft, y);
-        ctx.lineTo(width - padRight, y);
-        ctx.stroke();
-        ctx.restore();
-      });
+      ctx.fillStyle = isWarn ? '#eab839' : '#7b8089';
+      ctx.fillText(String(tick), padL - 6, y);
     }
 
-    // Draw 8 GPU lines
-    for (let g = 0; g < GPU_COUNT; g++) {
-      const series = dataSeries[g];
-      if (!series || series.length < 2) continue;
-
+    // 垂直时间网格线 & X 轴时间标签
+    const xTickCount = 4;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let t = 0; t <= xTickCount; t++) {
+      const idx = Math.round((t / xTickCount) * (timestamps.length - 1));
+      const x = Math.round(xToPx(idx)) + 0.5;
       ctx.beginPath();
-      ctx.lineWidth = (currentMode === "drop" && g === 3) ? 2.0 : 1.4;
-      ctx.strokeStyle = GPU_COLORS[g];
+      ctx.strokeStyle = '#202429';
+      ctx.lineWidth = 1;
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
 
-      for (let i = 0; i < series.length; i++) {
-        const x = padLeft + (i / (HISTORY_LEN - 1)) * plotW;
-        const clampedVal = clamp(series[i], opts.min, opts.max);
-        const ratio = (clampedVal - opts.min) / (opts.max - opts.min);
-        const y = padTop + plotH - ratio * plotH;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      if (timestamps[idx]) {
+        ctx.fillStyle = '#7b8089';
+        const label = formatTime(timestamps[idx]);
+        if (t === 0) ctx.textAlign = 'left';
+        else if (t === xTickCount) ctx.textAlign = 'right';
+        else ctx.textAlign = 'center';
+        ctx.fillText(label, x, padT + plotH + 5);
+      }
+    }
+
+    // 8 卡时序曲线
+    const seriesList = history[cfg.key];
+    for (let g = 0; g < NUM_GPUS; g++) {
+      if (hiddenSeries.has(g)) continue;
+      const data = seriesList[g];
+      ctx.beginPath();
+      ctx.strokeStyle = GPU_COLORS[g];
+      ctx.lineWidth = 1.4;
+      ctx.lineJoin = 'round';
+
+      let drawing = false;
+      for (let i = 0; i < data.length; i++) {
+        const val = data[i];
+        if (val === null || val === undefined) {
+          drawing = false;
+          continue;
+        }
+        const x = xToPx(i);
+        const y = yToPx(clamp(val, cfg.min, cfg.max));
+        if (!drawing) {
+          ctx.moveTo(x, y);
+          drawing = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
       }
       ctx.stroke();
     }
 
-    // Plot border
-    ctx.strokeStyle = "#2c3235";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(padLeft + 0.5, padTop + 0.5, plotW, plotH);
-  }
-
-  function renderLegends(containerId, values, unit, isCritFn) {
-    const el = document.getElementById(containerId);
-    if (!el) return;
-    let html = "";
-    for (let i = 0; i < GPU_COUNT; i++) {
-      const v = values[i];
-      const err = isCritFn ? isCritFn(i, v) : false;
-      const valText = (currentMode === "drop" && i === 3) ? "ERR(0)" : v + unit;
-      html += `
-        <div class="legend-item ${err ? "err" : ""}">
-          <span class="legend-left">
-            <span class="legend-line" style="background:${GPU_COLORS[i]}"></span>
-            <span>GPU${i}</span>
-          </span>
-          <span class="legend-val">${valText}</span>
-        </div>`;
+    // 悬浮准星线
+    const hIdx = hoverState[cfg.key];
+    if (hIdx !== null && hIdx >= 0 && hIdx < timestamps.length) {
+      const hx = Math.round(xToPx(hIdx)) + 0.5;
+      ctx.beginPath();
+      ctx.strokeStyle = '#525860';
+      ctx.lineWidth = 1;
+      ctx.moveTo(hx, padT);
+      ctx.lineTo(hx, padT + plotH);
+      ctx.stroke();
     }
-    el.innerHTML = html;
   }
 
-  // Build GPU Cards DOM once, then update efficiently
-  function buildGpuCards() {
-    const grid = document.getElementById("gpu-grid");
-    let html = "";
-    for (let i = 0; i < GPU_COUNT; i++) {
-      html += `
-        <div class="gpu-card" id="gpu-card-${i}">
-          <div class="gpu-card-head">
-            <div class="gpu-id-group">
-              <span class="gpu-name mono" style="color:${GPU_COLORS[i]}">GPU ${i}</span>
-              <span class="gpu-bus mono">${BUS_IDS[i]}</span>
-            </div>
-            <span class="gpu-badge ok mono" id="gpu-badge-${i}">OK</span>
-          </div>
-
-          <div class="gpu-metrics">
-            <div class="metric-row">
-              <div class="metric-top">
-                <span class="metric-lbl">SM Util</span>
-                <span class="metric-num mono" id="gpu-util-${i}">96%</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill" id="bar-util-${i}" style="width:96%"></div></div>
-            </div>
-
-            <div class="metric-row">
-              <div class="metric-top">
-                <span class="metric-lbl">Temp</span>
-                <span class="metric-num mono" id="gpu-temp-${i}">70.2°C</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill" id="bar-temp-${i}" style="width:70%"></div></div>
-            </div>
-
-            <div class="metric-row">
-              <div class="metric-top">
-                <span class="metric-lbl">VRAM</span>
-                <span class="metric-num mono" id="gpu-mem-${i}">71.8 / 80 GB</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill" id="bar-mem-${i}" style="width:89%"></div></div>
-            </div>
-          </div>
-
-          <div class="gpu-card-foot mono">
-            <span id="gpu-pwr-${i}">638W</span>
-            <span id="gpu-clk-${i}">1860 MHz</span>
-          </div>
-        </div>`;
+  function drawAllCharts() {
+    for (const cfg of CHART_CONFIGS) {
+      drawChart(cfg);
     }
-    grid.innerHTML = html;
   }
 
-  function renderSOP() {
-    const data = SOP_DATA[currentMode];
-    document.getElementById("sop-code").textContent = data.code;
+  // 图表交互（悬浮十字线与紧凑 Tooltip）
+  function initChartTooltips() {
+    for (const cfg of CHART_CONFIGS) {
+      const canvas = document.getElementById(cfg.canvasId);
+      const tip = document.getElementById(cfg.tipId);
 
-    const stepsHtml = data.steps.map((s, idx) => `
-      <div class="sop-step">
-        <div class="sop-step-head">
-          <span class="step-num mono">${idx + 1}</span>
-          <span class="step-title">${s.title}</span>
-        </div>
-        <div class="step-detail">${s.detail}</div>
-        <pre class="cmd-block mono">${s.cmd}</pre>
-      </div>
-    `).join("");
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const padL = 38;
+        const padR = 8;
+        const plotW = rect.width - padL - padR;
+        const mx = e.clientX - rect.left;
+        if (mx < padL || mx > rect.width - padR || plotW <= 0) {
+          hoverState[cfg.key] = null;
+          tip.style.display = 'none';
+          drawChart(cfg);
+          return;
+        }
+        const ratio = (mx - padL) / plotW;
+        const idx = clamp(Math.round(ratio * (HISTORY_LEN - 1)), 0, timestamps.length - 1);
+        hoverState[cfg.key] = idx;
+        drawChart(cfg);
 
-    const logsHtml = eventLogs.map(l =>
-      `<div class="log-line ${l.level} mono">[${l.ts}] ${l.msg}</div>`
-    ).join("");
+        // 构建 Tooltip 内容
+        let rowsHtml = `<div class="tooltip-time">${formatTime(timestamps[idx])}</div>`;
+        for (let g = 0; g < NUM_GPUS; g++) {
+          if (hiddenSeries.has(g)) continue;
+          const v = history[cfg.key][g][idx];
+          const vStr = v === null || v === undefined ? 'N/A' : `${v.toFixed(cfg.decimals)} ${cfg.unit}`;
+          rowsHtml += `
+            <div class="tooltip-row">
+              <span class="tooltip-name">
+                <span class="legend-swatch" style="background:${GPU_COLORS[g]}"></span>
+                GPU${g}
+              </span>
+              <span class="num">${vStr}</span>
+            </div>
+          `;
+        }
+        tip.innerHTML = rowsHtml;
+        tip.style.display = 'block';
 
-    document.getElementById("sop-body").innerHTML = `
-      <div class="alert-banner ${data.severity}">
-        <div class="alert-title">${data.bannerTitle}</div>
-        <div class="alert-desc">${data.bannerDesc}</div>
-      </div>
+        const tipW = tip.offsetWidth;
+        const left = (mx + 14 + tipW > rect.width) ? mx - tipW - 10 : mx + 12;
+        tip.style.left = `${Math.max(4, left)}px`;
+        tip.style.top = '8px';
+      });
 
-      <div class="sop-section-title">排查步骤 (Action Plan)</div>
-      <div class="sop-steps">${stepsHtml}</div>
-
-      <div class="sop-section-title">实时事件日志 (DCGM / Kernel)</div>
-      <div class="log-box" id="event-log-box">${logsHtml}</div>
-    `;
+      canvas.addEventListener('mouseleave', () => {
+        hoverState[cfg.key] = null;
+        tip.style.display = 'none';
+        drawChart(cfg);
+      });
+    }
   }
 
   function updateUI() {
-    // 1. Update Top KPIs & Status Pill
-    const activeGpus = state.filter(g => !g.offline);
-    const avgUtil = state.reduce((acc, g) => acc + g.util, 0) / GPU_COUNT;
-    const totalMem = state.reduce((acc, g) => acc + g.mem, 0);
-    const avgMem = totalMem / GPU_COUNT;
-    const maxTemp = Math.max(...state.map(g => g.temp));
-    const totalPower = state.reduce((acc, g) => acc + g.power, 0);
+    // 1. 节点状态点与提示栏
+    const sc = SCENARIOS[currentMode];
+    const dot = document.getElementById('node-status-dot');
+    const hintBar = document.getElementById('hint-bar');
+    const hintText = document.getElementById('hint-text');
 
-    document.getElementById("kpi-util").textContent = avgUtil.toFixed(1) + "%";
-    document.getElementById("kpi-util-sub").textContent = `${activeGpus.length}/8 GPUs online`;
+    dot.className = 'status-dot' + (sc.level !== 'ok' ? ' ' + sc.level : '');
+    hintBar.className = 'hint-bar' + (sc.level !== 'ok' ? ' ' + sc.level : '');
+    hintText.innerHTML = sc.hint;
 
-    document.getElementById("kpi-mem").textContent = `${totalMem.toFixed(1)} / 640 GB`;
-    document.getElementById("kpi-mem-sub").textContent = `${((totalMem / 640) * 100).toFixed(1)}% HBM3 occupancy`;
+    // 2. 聚合指标计算
+    const active = gpuState.filter((g) => !g.offline);
+    const activeCount = active.length;
+    const avgUtil = activeCount ? active.reduce((a, g) => a + g.util, 0) / activeCount : 0;
+    const totalMem = active.reduce((a, g) => a + g.mem, 0);
+    const avgMem = activeCount ? totalMem / activeCount : 0;
+    const maxTemp = activeCount ? Math.max(...active.map((g) => g.temp)) : 0;
+    const totalPower = active.reduce((a, g) => a + g.power, 0);
 
-    document.getElementById("kpi-temp").textContent = maxTemp.toFixed(1) + " °C";
-    document.getElementById("kpi-power").textContent = Math.round(totalPower).toLocaleString() + " W";
+    const elUtil = document.getElementById('stat-util');
+    elUtil.textContent = avgUtil.toFixed(1);
+    elUtil.className = 'stat-value num' + (currentMode === 'nccl' || currentMode === 'drop' ? ' err' : '');
+    document.getElementById('stat-util-sub').textContent = `在线 ${activeCount}/8`;
 
-    const pill = document.getElementById("node-status-pill");
-    const pillText = document.getElementById("node-status-text");
-    const kpiUtilBox = document.getElementById("kpi-util-box");
-    const kpiTempBox = document.getElementById("kpi-temp-box");
-    const kpiHealthBox = document.getElementById("kpi-health-box");
-    const kpiEvents = document.getElementById("kpi-events");
-    const kpiEventsSub = document.getElementById("kpi-events-sub");
+    const elMem = document.getElementById('stat-mem');
+    elMem.textContent = avgMem.toFixed(1);
+    document.getElementById('stat-mem-sub').textContent = `总计 ${totalMem.toFixed(0)} / ${NUM_GPUS * MEM_TOTAL_GIB} GiB`;
 
-    kpiUtilBox.classList.remove("alert");
-    kpiTempBox.classList.remove("alert");
-    kpiHealthBox.classList.remove("alert");
-    pill.classList.remove("ok", "warn", "crit");
+    const elTemp = document.getElementById('stat-temp');
+    elTemp.textContent = maxTemp.toFixed(1);
+    elTemp.className = 'stat-value num' + (maxTemp >= 83 ? ' warn' : '');
 
-    if (currentMode === "normal") {
-      pill.classList.add("ok");
-      pillText.textContent = "HEALTHY · TRAINING";
-      kpiEvents.textContent = "0";
-      kpiEventsSub.textContent = "NVLink 4.0: 900 GB/s OK";
-    } else if (currentMode === "thermal") {
-      pill.classList.add("warn");
-      pillText.textContent = "DEGRADED · THERMAL THROTTLE";
-      if (maxTemp >= 88) kpiTempBox.classList.add("alert");
-      kpiEvents.textContent = "2 THROTTLE";
-      kpiEventsSub.textContent = "GPU2, GPU5 > 90°C Slowdown";
-    } else if (currentMode === "nccl") {
-      pill.classList.add("crit");
-      pillText.textContent = "CRITICAL · NCCL STALL";
-      kpiUtilBox.classList.add("alert");
-      kpiHealthBox.classList.add("alert");
-      kpiEvents.textContent = "NCCL HANG";
-      kpiEventsSub.textContent = "AllReduce timeout (>300s)";
-    } else if (currentMode === "drop") {
-      pill.classList.add("crit");
-      pillText.textContent = "CRITICAL · GPU3 XID 79 OFFLINE";
-      kpiUtilBox.classList.add("alert");
-      kpiHealthBox.classList.add("alert");
-      kpiEvents.textContent = "XID 79 (GPU3)";
-      kpiEventsSub.textContent = "PCIe 0000:53:00.0 Bus Lost";
+    document.getElementById('stat-power').textContent = Math.round(totalPower).toLocaleString('en-US');
+
+    // 3. 更新图例最新读数
+    for (const cfg of CHART_CONFIGS) {
+      for (let g = 0; g < NUM_GPUS; g++) {
+        const el = document.getElementById(`leg-${cfg.key}-${g}`);
+        const val = history[cfg.key][g][history[cfg.key][g].length - 1];
+        el.textContent = val === null || val === undefined ? 'N/A' : val.toFixed(cfg.decimals);
+      }
     }
 
-    // 2. Chart Meta Headers
-    document.getElementById("meta-util").textContent = `Avg: ${avgUtil.toFixed(1)}%`;
-    document.getElementById("meta-mem").textContent = `Avg: ${avgMem.toFixed(1)} GB`;
-    document.getElementById("meta-temp").textContent = `Max: ${maxTemp.toFixed(1)} °C`;
-    document.getElementById("meta-power").textContent = `Total: ${Math.round(totalPower)} W`;
-
-    // 3. Draw 4 Canvas Charts
-    drawChart("chart-util", history.util, {
-      min: 0, max: 100, yTicks: [0, 25, 50, 75, 100], unitLabel: "%"
-    });
-    drawChart("chart-mem", history.mem, {
-      min: 0, max: 80, yTicks: [0, 20, 40, 60, 80], unitLabel: "G"
-    });
-    drawChart("chart-temp", history.temp, {
-      min: 0, max: 100, yTicks: [0, 25, 50, 75, 100], unitLabel: "°",
-      thresholds: [
-        { val: 85, color: "#ff9830" },
-        { val: 90, color: "#f2495c" }
-      ]
-    });
-    drawChart("chart-power", history.power, {
-      min: 0, max: 700, yTicks: [0, 175, 350, 525, 700], unitLabel: "W"
-    });
-
-    // 4. Chart Legends
-    renderLegends("legend-util", state.map(g => g.util.toFixed(0)), "%", (i, v) =>
-      (currentMode === "drop" && i === 3) || (currentMode === "nccl" && parseFloat(v) < 5)
-    );
-    renderLegends("legend-mem", state.map(g => g.mem.toFixed(1)), "G", (i) =>
-      currentMode === "drop" && i === 3
-    );
-    renderLegends("legend-temp", state.map(g => g.temp.toFixed(1)), "°", (i, v) =>
-      (currentMode === "drop" && i === 3) || parseFloat(v) >= 88
-    );
-    renderLegends("legend-power", state.map(g => Math.round(g.power)), "W", (i) =>
-      currentMode === "drop" && i === 3
-    );
-
-    // 5. Update 8 GPU Cards
-    for (let i = 0; i < GPU_COUNT; i++) {
-      const g = state[i];
-      const card = document.getElementById(`gpu-card-${i}`);
-      const badge = document.getElementById(`gpu-badge-${i}`);
-      const utilEl = document.getElementById(`gpu-util-${i}`);
-      const tempEl = document.getElementById(`gpu-temp-${i}`);
-      const memEl = document.getElementById(`gpu-mem-${i}`);
-      const barUtil = document.getElementById(`bar-util-${i}`);
-      const barTemp = document.getElementById(`bar-temp-${i}`);
-      const barMem = document.getElementById(`bar-mem-${i}`);
-      const pwrEl = document.getElementById(`gpu-pwr-${i}`);
-      const clkEl = document.getElementById(`gpu-clk-${i}`);
-
-      card.classList.remove("card-warn", "card-crit");
-      badge.classList.remove("ok", "warn", "crit");
-      utilEl.classList.remove("danger", "warn");
-      tempEl.classList.remove("danger", "warn");
-      memEl.classList.remove("danger");
-
+    // 4. 更新底部 nvidia-smi 表格
+    const tbody = document.getElementById('gpu-table-body');
+    let rows = '';
+    for (let i = 0; i < NUM_GPUS; i++) {
+      const g = gpuState[i];
       if (g.offline) {
-        card.classList.add("card-crit");
-        badge.classList.add("crit");
-        badge.textContent = "XID 79 OFF";
-
-        utilEl.textContent = "0% (LOST)";
-        utilEl.classList.add("danger");
-        tempEl.textContent = "0.0°C (N/A)";
-        tempEl.classList.add("danger");
-        memEl.textContent = "0.0 / 80 GB";
-        memEl.classList.add("danger");
-
-        barUtil.style.width = "0%";
-        barTemp.style.width = "0%";
-        barMem.style.width = "0%";
-        pwrEl.textContent = "0W [ERR]";
-        clkEl.textContent = "BUS LOST";
+        rows += `
+          <tr class="row-err">
+            <td><span class="gpu-id"><span class="gpu-color-bar" style="background:${GPU_COLORS[i]};opacity:0.35"></span><span class="num">GPU ${i}</span></span></td>
+            <td class="num">${BUS_IDS[i]}</td>
+            <td class="num-col num cell-err">ERR!</td>
+            <td class="num-col num cell-err">ERR!</td>
+            <td class="num-col num cell-muted">N/A / ${MEM_TOTAL_GIB} GiB</td>
+            <td class="num-col num cell-muted">N/A / ${POWER_CAP_W} W</td>
+            <td class="num-col num cell-muted">N/A</td>
+            <td><span class="state-text cell-err"><span class="status-dot err"></span>${g.status}</span></td>
+          </tr>
+        `;
       } else {
-        const isHotCrit = g.temp >= 88;
-        const isHotWarn = g.temp >= 82 && g.temp < 88;
-        const isStalled = (currentMode === "nccl" || currentMode === "drop") && g.util < 3;
-
-        if (currentMode === "nccl" || isHotCrit) {
-          card.classList.add("card-crit");
-          badge.classList.add("crit");
-          badge.textContent = currentMode === "nccl" ? "NCCL HANG" : "THROTTLE";
-        } else if (isHotWarn || currentMode === "drop") {
-          card.classList.add("card-warn");
-          badge.classList.add("warn");
-          badge.textContent = currentMode === "drop" ? "STALLED" : "WARM";
-        } else {
-          badge.classList.add("ok");
-          badge.textContent = "OK";
+        const tempClass = g.temp >= 83 ? 'cell-warn' : '';
+        const utilClass = (currentMode === 'nccl' && i === 5) ? 'cell-err' : '';
+        let stDot = '';
+        let stClass = '';
+        if (g.status.includes('降频') || g.status.includes('拖慢') || g.status.includes('偏高')) {
+          stDot = 'warn';
+          stClass = 'cell-warn';
+        } else if (g.status.includes('无计算') || g.status.includes('等待')) {
+          stDot = 'err';
+          stClass = 'cell-err';
         }
 
-        utilEl.textContent = `${g.util.toFixed(1)}%`;
-        if (isStalled) utilEl.classList.add("danger");
-        else if (currentMode === "thermal" && g.util < 70) utilEl.classList.add("warn");
-
-        tempEl.textContent = `${g.temp.toFixed(1)}°C`;
-        if (isHotCrit) tempEl.classList.add("danger");
-        else if (isHotWarn) tempEl.classList.add("warn");
-
-        memEl.textContent = `${g.mem.toFixed(1)} / 80 GB`;
-
-        barUtil.style.width = `${clamp(g.util, 0, 100)}%`;
-        barUtil.style.backgroundColor = isStalled ? "#f2495c" : (g.util < 75 ? "#ff9830" : "#73bf69");
-
-        barTemp.style.width = `${clamp(g.temp, 0, 100)}%`;
-        barTemp.style.backgroundColor = isHotCrit ? "#f2495c" : (isHotWarn ? "#ff9830" : "#5794f2");
-
-        barMem.style.width = `${clamp((g.mem / 80) * 100, 0, 100)}%`;
-        barMem.style.backgroundColor = "#b877d9";
-
-        pwrEl.textContent = `${Math.round(g.power)}W / 700W`;
-        clkEl.textContent = `${g.smClock} MHz`;
+        rows += `
+          <tr>
+            <td><span class="gpu-id"><span class="gpu-color-bar" style="background:${GPU_COLORS[i]}"></span><span class="num">GPU ${i}</span></span></td>
+            <td class="num" style="color:var(--text-secondary)">${BUS_IDS[i]}</td>
+            <td class="num-col num ${utilClass}">${g.util.toFixed(1)}%</td>
+            <td class="num-col num ${tempClass}">${g.temp.toFixed(1)} °C</td>
+            <td class="num-col num">${g.mem.toFixed(1)} / ${MEM_TOTAL_GIB} GiB</td>
+            <td class="num-col num">${Math.round(g.power)} / ${POWER_CAP_W} W</td>
+            <td class="num-col num ${tempClass}">${g.smClock} MHz</td>
+            <td><span class="state-text ${stClass}"><span class="status-dot ${stDot}"></span>${g.status}</span></td>
+          </tr>
+        `;
       }
     }
+    tbody.innerHTML = rows;
 
-    // Refresh event log box only so SOP scroll/selection isn't disrupted every second
-    const logBox = document.getElementById("event-log-box");
-    if (logBox) {
-      logBox.innerHTML = eventLogs.map(l =>
-        `<div class="log-line ${l.level} mono">[${l.ts}] ${l.msg}</div>`
-      ).join("");
-    }
+    // 5. 重绘全部 Canvas 时序图
+    drawAllCharts();
   }
 
-  // Scenario Switch Handlers
-  document.querySelectorAll(".scenario-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextMode = btn.dataset.mode;
-      if (nextMode === currentMode) return;
-
-      currentMode = nextMode;
-      document.querySelectorAll(".scenario-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-
-      if (nextMode === "normal") {
-        pushLog("ok", "Recovered: All 8 GPUs operating within nominal envelope.");
-      } else if (nextMode === "thermal") {
-        pushLog("warn", "ALERT: GPU2 & GPU5 temp > 90°C, HW Thermal Slowdown active.");
-      } else if (nextMode === "nccl") {
-        pushLog("err", "CRITICAL: NCCL Watchdog detected AllReduce stall on all 8 ranks.");
-      } else if (nextMode === "drop") {
-        pushLog("err", "NVRM: Xid (PCI:0000:53:00): 79, GPU 3 has fallen off the bus.");
-        pushLog("warn", "Ranks 0,1,2,4,5,6,7 stalled waiting for rank 3 barrier.");
-      }
-
-      stepSimulation();
-      renderSOP();
+  // 场景切换按钮绑定
+  document.querySelectorAll('.btn-scenario').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.btn-scenario').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentMode = btn.dataset.mode;
+      modeTick = 0;
+      // 立即推进一步让用户第一时间看到状态反馈
+      stepSimulation(Date.now());
       updateUI();
     });
   });
 
-  // Boot
-  initHistory();
-  buildGpuCards();
-  renderSOP();
+  window.addEventListener('resize', drawAllCharts);
+
+  initLegends();
+  initChartTooltips();
   updateUI();
 
-  // 1s Simulation Loop
   setInterval(() => {
-    stepSimulation();
+    stepSimulation(Date.now());
     updateUI();
   }, 1000);
-
-  // Redraw crisp canvas on resize
-  window.addEventListener("resize", () => {
-    updateUI();
-  });
 })();
 </script>
 </body>
