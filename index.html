@@ -1415,7 +1415,23 @@
                 </div>
               </div>
             </div>
-          </article>
+          
+              <div class="sim-embed" style="margin-top:16px;border:1px solid var(--border,#ddd);border-radius:8px;overflow:hidden">
+                <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;font-family:monospace;font-size:12px">
+                  <span>▶ 在线试玩模拟器（110 故障场景）</span>
+                  <a href="https://luckilycrb.github.io/gpu-datacenter-simulator/" target="_blank" rel="noopener noreferrer">全屏打开 -&gt;</a>
+                </div>
+                <div id="sim-embed-box" style="position:relative;height:520px;background:#000">
+                  <button id="sim-load-btn" type="button" style="position:absolute;inset:0;width:100%;background:#0a0f14;color:#7ee2a8;border:0;cursor:pointer;font-family:monospace;font-size:15px">点击加载模拟器<br><span style="font-size:12px;color:#8aa">3D 机房 · 故障注入 · 真实命令排查 · 过程评分</span></button>
+                </div>
+              </div>
+              <script>
+              document.getElementById('sim-load-btn').addEventListener('click',function(){
+                var box=document.getElementById('sim-embed-box');
+                box.innerHTML='<iframe src="https://luckilycrb.github.io/gpu-datacenter-simulator/" title="GPU 机房运维模拟器" style="width:100%;height:100%;border:0" loading="lazy" allowfullscreen></iframe>';
+              });
+              </script>
+</article>
 
           <!-- Project 02 -->
           <article class="project-item reveal">
