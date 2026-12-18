@@ -1173,6 +1173,27 @@
   </style>
 </head>
 <body>
+<div id="gate" style="position:fixed;inset:0;background:#111;color:#f5f5f0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9999;font-family:monospace">
+<div style="font-size:20px">luck</div>
+<div style="color:#888;font-size:13px">输入名字缩写进入</div>
+<input id="gate-in" autocomplete="off" style="background:#1c1c1c;border:1px solid #333;color:#f5f5f0;padding:10px 14px;font-family:monospace;font-size:16px;text-align:center;outline:none">
+<button id="gate-btn" style="background:#f5f5f0;color:#111;border:none;padding:8px 28px;font-family:monospace;cursor:pointer">进入</button>
+<div id="gate-err" style="color:#c0392b;font-size:13px;height:16px"></div>
+</div>
+<script>
+(function(){var H="38317beee1d7ea072b403e077be6357719f8af186fafad4cacf5b3533b1b4cd5";
+if(sessionStorage.getItem("gate")==="ok"){document.getElementById("gate").remove();return;}
+document.body.style.overflow="hidden";
+async function check(){var v=document.getElementById("gate-in").value.trim().toLowerCase();
+var buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));
+var hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+if(hex===H){sessionStorage.setItem("gate","ok");document.getElementById("gate").remove();document.body.style.overflow="";}
+else{document.getElementById("gate-err").textContent="不对，再想想";}}
+document.getElementById("gate-btn").onclick=check;
+document.getElementById("gate-in").addEventListener("keydown",e=>{if(e.key==="Enter")check();});
+document.getElementById("gate-in").focus();})();
+</script>
+
 
   <!-- Fixed Navigation -->
   <header class="header">
