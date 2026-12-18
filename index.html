@@ -1508,6 +1508,13 @@ document.getElementById("gate-in").focus();})();
 
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
+          <button type="button" class="blog-row" data-post-id="3">
+            <span class="blog-date">2026.12.19</span>
+            <span class="blog-title" data-i18n="post_3_title">Week 3：存储、网络与 Ingress——PVC 绑不上那一夜</span>
+            <span class="blog-cat" data-i18n="post_3_cat">Kubernetes</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
           <button type="button" class="blog-row" data-post-id="2">
             <span class="blog-date">2026.12.15</span>
             <span class="blog-title" data-i18n="post_2_title">Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚</span>
@@ -1647,6 +1654,8 @@ document.getElementById("gate-in").focus();})();
           post_1_cat: "GPU 运维",
           post_2_title: "Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚",
           post_2_cat: "Kubernetes",
+          post_3_title: "Week 3：存储、网络与 Ingress——PVC 绑不上那一夜",
+          post_3_cat: "Kubernetes",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1712,6 +1721,8 @@ document.getElementById("gate-in").focus();})();
           post_1_cat: "GPU Ops",
           post_2_title: "Week 2: Self-Healing Web Service — Probes, PDB, HPA and Rollback",
           post_2_cat: "Kubernetes",
+          post_3_title: "Week 3: Storage, Networking and Ingress — The Night the PVC Would Not Bind",
+          post_3_cat: "Kubernetes",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1793,6 +1804,68 @@ kubectl rollout undo deploy/web -n week02</pre>
             <p>Deleted a pod and watched the ReplicaSet replace it (new pod created in 2s, Running in 7s). Rolled the image to nginx:1.27 (revision 1 to 2), then rolled back with rollout undo (history became 2 and 3 — rollback publishes the old config as a new revision). PDB minAvailable=2 allowed 1 disruption; HPA targeted 60% CPU with min 2 / max 5 at 1% actual CPU, after verifying metrics-server via kubectl top.</p>
             <h4>Acceptance</h4>
             <p>Readiness failure removes the pod from Service endpoints without restarting it; liveness failure makes kubelet restart the container. Evidence and YAML are in the portfolio repo.</p>` }
+        }        ,
+        {
+          date: "2026.12.19",
+          zh: { cat: "Kubernetes", title: "Week 3：存储、网络与 Ingress——PVC 绑不上那一夜", html: `<p>16 周计划第三周，主题是存储、网络和入口治理。项目是一个内部 AI 模型服务门户的 mock：不跑真模型，用 busybox httpd 在 5678 端口返回 portal-api-ok，把链路打通——PVC 持久化、Service 加 DNS 服务发现、Traefik Ingress 按 Host 路由。环境还是自己的 3 节点 K3s（v1.37.3+k3s1，1 master + 2 worker，Ubuntu 22.04.5）。这一周概念我提前问透了：PV 是实际存储，PVC 是申请单，ConfigMap 挂配置文件，hostPath 挂宿主机目录。但真动手那晚，第一个坑就不是概念，是 PVC 死活绑不上。</p>
+            <h4>1. 配置长什么样</h4>
+            <p>api.yaml 三个资源：PVC portal-data 申请 1Gi、ReadWriteOnce；Deployment portal-api 1 副本，strategy 用 Recreate，因为 RWO 卷同一时间只能被一个 Pod 挂，滚动更新新旧 Pod 抢卷会卡住，先删旧的再建新的；容器启动时把 portal-api-ok 写进 /data/www/index.html，httpd 服务这个目录，PVC 挂在 /data。Service portal-api 是 ClusterIP，80 转到容器 5678。ingress.yaml 一条规则：host portal.local，路径 / 转发到 Service 的 80 端口，ingressClassName 是 K3s 自带的 traefik。</p>
+            <pre class="article-code">kubectl create namespace week03
+kubectl apply -f ~/week03/api.yaml
+kubectl apply -f ~/week03/ingress.yaml
+kubectl get svc,endpointslice,pvc -n week03
+kubectl describe pvc portal-data -n week03</pre>
+            <h4>2. PVC Pending：顺链排查</h4>
+            <p>apply 完 Pod 和 PVC 都 Pending。describe PVC 看到 StorageClass 是 local-path，selected-node 选了 master，事件停在 Provisioning 一直等。三台节点都 Ready，local-path-provisioner 也 Running，问题不在集群健康，在绑定链条的某一环。这条链是：apply PVC，provisioner 收到申请，要在 Pod 落点节点的硬盘上建目录当作这块盘；但 provisioner 自己不一定跑在 master 上，没法隔空建目录，所以它临时起一个 helper Pod，指定跑在 master、挂宿主机目录执行 mkdir，建完 helper 删除、PV 创建、PVC Bound。helper 是这条链最容易断的一环，优先查它。</p>
+            <pre class="article-code">kubectl get pods -A | grep -E 'helper|local-path'
+kubectl logs -n kube-system local-path-provisioner-&lt;后缀&gt; --tail=50
+kubectl get events -n week03 --sort-by=.lastTimestamp</pre>
+            <p>第一条加 -A 是因为 helper 在 kube-system，不在 week03，只查业务命名空间看不到它。日志里关键行是 image can't be pulled 和 create process timeout after 120 seconds，helper Pod 状态 ImagePullBackOff，镜像 rancher/mirrored-library-busybox:1.38.0。结论：不是 YAML 写错，是镜像拉不下来。再验证网络：ping github.com 正常，curl 直连 registry-1.docker.io 超时——不是整体断网，是到 Docker Hub 的路不通。这是国内环境跑 K8s 的日常问题。</p>
+            <pre class="article-code">curl -I --connect-timeout 5 https://registry-1.docker.io/v2/
+# curl: (28) Failed to connect ... Connection timed out</pre>
+            <h4>3. 修复：给 k3s 服务配长期代理</h4>
+            <p>我主机开了代理，端口 7892，局域网代理允许。虚拟机里测两个地址：192.168.140.1 是主机在 VMware 虚拟网卡上的 IP，192.168.1.5 是主机局域网 IP，两个都返回 401。401 是未带 token 的正常响应，说明网络通、服务器有应答；timeout 才是到不了。选 192.168.140.1，因为它不随家里局域网变化。关键认知：拉镜像的是 containerd，归 k3s 服务管，终端里 export https_proxy 没用，要把代理写进服务 env 文件。三台都追加（不覆盖，文件里可能有 token），master 是 k3s.service.env，worker 是 k3s-agent.service.env。NO_PROXY 把 Pod 网段 10.42、Service 网段 10.43、节点网段都排除，集群内部流量不绕代理。</p>
+            <pre class="article-code">curl -I --connect-timeout 5 -x http://192.168.140.1:7892 https://registry-1.docker.io/v2/
+# HTTP/1.1 200 Connection established
+# HTTP/2 401
+
+# /etc/systemd/system/k3s.service.env（worker 为 k3s-agent.service.env）追加：
+HTTP_PROXY=http://192.168.140.1:7892
+HTTPS_PROXY=http://192.168.140.1:7892
+NO_PROXY=localhost,127.0.0.1,10.42.0.0/16,10.43.0.0/16,192.168.140.0/24,.svc,.cluster.local
+
+sudo systemctl restart k3s        # master
+sudo systemctl restart k3s-agent  # worker，一台一台来</pre>
+            <p>重启完三台节点全 Ready，PVC 变 Bound 1Gi，portal-api 拉下 busybox:1.36 变 Running。前提也记清楚：主机代理关了或端口变了，虚拟机拉镜像会再次失败，改 env 文件端口再重启即可。生产环境的正经解法是镜像加速器或私有仓库，原理一样：让 containerd 有一条能到仓库的路。</p>
+            <img src="assets/week03/03-svc-endpointslice-pvc-bound.png" alt="Service、EndpointSlice 与 PVC Bound" loading="lazy">
+            <h4>4. DNS 与 Service：名字找到服务</h4>
+            <p>Pod IP 会变，Service 的 ClusterIP 和 DNS 名不变。起一个临时 busybox Pod 查 DNS：portal-api.week03.svc.cluster.local 解析到 10.43.227.125，正是 Service 的 ClusterIP；再用 curl 镜像直接 curl 这个名字，返回 portal-api-ok。EndpointSlice 记录着后端 Pod 的 10.42.3.219:5678，Service 按它转发。这一层验证的是集群内部发现：应用之间不用记 IP，记名字。</p>
+            <pre class="article-code">kubectl run dns-check -n week03 --rm -it --restart=Never --image=busybox:1.36 -- nslookup portal-api.week03.svc.cluster.local
+kubectl run curl-check -n week03 --rm -it --restart=Never --image=curlimages/curl -- curl -s http://portal-api.week03.svc.cluster.local
+# portal-api-ok</pre>
+            <img src="assets/week03/01-dns-service-curl.png" alt="DNS 解析与 curl Service 返回 portal-api-ok" loading="lazy">
+            <h4>5. Ingress：集群外入口</h4>
+            <p>Service 管集群内，Ingress 管集群外。get ingress 看到 portal 的 CLASS 是 traefik，HOSTS 是 portal.local，ADDRESS 是三台节点 IP——Traefik 在每个节点 80 端口监听。在 master 上带 Host 头 curl 127.0.0.1，Traefik 按 portal.local 这条规则转发到 Service，再到 Pod，返回 portal-api-ok。真实场景里把 portal.local 换成正式域名、DNS 指到节点或负载均衡，就是对外入口；多个服务共用一个入口靠 Host 和 Path 分流。</p>
+            <pre class="article-code">kubectl get ingress -n week03
+kubectl describe ingress portal -n week03
+curl -H "Host: portal.local" http://127.0.0.1
+# portal-api-ok</pre>
+            <img src="assets/week03/02-ingress-curl.png" alt="Ingress 规则与带 Host 头 curl" loading="lazy">
+            <h4>6. 数据持久化：删 Pod 文件还在</h4>
+            <p>最后一项验收：exec 进 Pod 写 /data/test.txt，删掉 Pod，等新 Pod rollout 成功，再 cat 这个文件，还是 hello-week03。原因是我验收时答的那句：PVC 对数据的持久性，数据挂在节点上，不会随 Pod 消失；只要重新上线的 Pod 把 PVC 挂回同个节点，就能获得数据。补一层区别：hostPath 是写死某台节点目录，Pod 飘到别的节点就挂不上或挂到空目录；PVC 是申请单，K8s 保证新 Pod 调度到 PV 所在节点再挂载，这次新 Pod 还落在 master 就是这个原因。也要记住 local-path 是本地盘，跨不了节点；生产要跨节点得用 NFS、Ceph 或云硬盘这类网络存储。</p>
+            <pre class="article-code">kubectl exec -n week03 deploy/portal-api -- sh -c 'echo hello-week03 &gt; /data/test.txt'
+kubectl delete pod -n week03 -l app=portal-api
+kubectl rollout status deploy/portal-api -n week03
+kubectl exec -n week03 deploy/portal-api -- cat /data/test.txt
+# hello-week03</pre>
+            <img src="assets/week03/04-pvc-data-survives-pod-delete.png" alt="删 Pod 后 PVC 数据保留" loading="lazy">
+            <h4>这一周真正学到的</h4>
+            <p>顺利跑通的部分是概念落地，值钱的是那个故障：PVC Pending 先顺链排查——PVC 事件、provisioner 日志、helper Pod 状态，不要先怀疑自己的 YAML；ImagePullBackOff 先分清镜像名错、要鉴权、还是网络到不了，curl 测 registry，401 是通、timeout 是不通；代理要配给拉镜像的服务，不是配给终端。README、YAML、故障复盘和 4 张证据截图已上传 GitHub 作品集仓库 projects/week03-internal-api-portal/，验收通过。下一周做 RBAC、配额与节点维护。</p>` },
+          en: { cat: "Kubernetes", title: "Week 3: Storage, Networking and Ingress — The Night the PVC Would Not Bind", html: `<p>Week 3 of my 16-week plan: storage, networking and ingress. A mock internal API portal on my 3-node K3s cluster — busybox httpd on 5678 returning portal-api-ok, a 1Gi local-path PVC mounted at /data, a ClusterIP Service, and a Traefik Ingress for portal.local.</p>
+            <h4>The incident</h4>
+            <p>Right after apply, both the pod and the PVC stayed Pending. Following the binding chain (PVC events, provisioner logs, helper pod) showed the local-path helper pod in ImagePullBackOff: the VMs cannot reach Docker Hub directly. The fix was a long-term proxy in the k3s/k3s-agent service env files pointing at my host proxy, with NO_PROXY covering cluster CIDRs, then restarting the services. The PVC bound immediately.</p>
+            <h4>Verification</h4>
+            <p>DNS resolved portal-api.week03.svc.cluster.local to the ClusterIP and curl returned portal-api-ok; a Host-header curl through Traefik did the same; after writing /data/test.txt and deleting the pod, the new pod still read hello-week03 — data lives on the node via the PV, not in the container. Evidence, YAML and the full fault write-up are in the portfolio repo.</p>` }
         }
       ];
 
