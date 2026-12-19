@@ -1508,6 +1508,13 @@ document.getElementById("gate-in").focus();})();
 
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
+          <button type="button" class="blog-row" data-post-id="4">
+            <span class="blog-date">2026.12.19</span>
+            <span class="blog-title" data-i18n="post_4_title">Week 4：租户治理——配额、RBAC 与节点维护</span>
+            <span class="blog-cat" data-i18n="post_4_cat">Kubernetes</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
           <button type="button" class="blog-row" data-post-id="3">
             <span class="blog-date">2026.12.19</span>
             <span class="blog-title" data-i18n="post_3_title">Week 3：存储、网络与 Ingress——PVC 绑不上那一夜</span>
@@ -1656,6 +1663,8 @@ document.getElementById("gate-in").focus();})();
           post_2_cat: "Kubernetes",
           post_3_title: "Week 3：存储、网络与 Ingress——PVC 绑不上那一夜",
           post_3_cat: "Kubernetes",
+          post_4_title: "Week 4：租户治理——配额、RBAC 与节点维护",
+          post_4_cat: "Kubernetes",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1723,6 +1732,8 @@ document.getElementById("gate-in").focus();})();
           post_2_cat: "Kubernetes",
           post_3_title: "Week 3: Storage, Networking and Ingress — The Night the PVC Would Not Bind",
           post_3_cat: "Kubernetes",
+          post_4_title: "Week 4: Tenant Governance — Quota, RBAC and Node Maintenance",
+          post_4_cat: "Kubernetes",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1866,6 +1877,47 @@ kubectl exec -n week03 deploy/portal-api -- cat /data/test.txt
             <p>Right after apply, both the pod and the PVC stayed Pending. Following the binding chain (PVC events, provisioner logs, helper pod) showed the local-path helper pod in ImagePullBackOff: the VMs cannot reach Docker Hub directly. The fix was a long-term proxy in the k3s/k3s-agent service env files pointing at my host proxy, with NO_PROXY covering cluster CIDRs, then restarting the services. The PVC bound immediately.</p>
             <h4>Verification</h4>
             <p>DNS resolved portal-api.week03.svc.cluster.local to the ClusterIP and curl returned portal-api-ok; a Host-header curl through Traefik did the same; after writing /data/test.txt and deleting the pod, the new pod still read hello-week03 — data lives on the node via the PV, not in the container. Evidence, YAML and the full fault write-up are in the portfolio repo.</p>` }
+        }        ,
+        {
+          date: "2026.12.19",
+          zh: { cat: "Kubernetes", title: "Week 4：租户治理——配额、RBAC 与节点维护", html: `<p>16 周计划第四周，主题是租户治理。企业内部 K8s 平台要回答三个问题：一个租户能用多少资源、能操作什么、节点要维护时业务怎么不断。这一周在自己的 3 节点 K3s 上把三件事各做一遍：ResourceQuota 限总量、RBAC 给最小权限、cordon 加 drain 做节点维护，PDB 保护可用副本。项目还是门户 mock：nginx 3 副本，跑在 week04-tenant 命名空间。</p>
+            <h4>1. 配额：租户能用多少</h4>
+            <p>tenant.yaml 建命名空间的同时建 ResourceQuota：requests.cpu 上限我自己改成 2，requests.memory 1Gi，limits.cpu 2、limits.memory 2Gi，pods 上限 3。app.yaml 的 Deployment 是 3 副本，每 Pod requests 100m CPU、64Mi 内存。apply 完看配额占用，Used 应该是 cpu 300m、memory 192Mi、pods 3/3，正好把 Pod 数占满。</p>
+            <pre class="article-code">kubectl apply -f ~/week04/tenant.yaml
+kubectl apply -f ~/week04/app.yaml
+kubectl rollout status deploy/portal -n week04-tenant
+kubectl describe resourcequota tenant-quota -n week04-tenant</pre>
+            <h4>2. 超配额：scale 不报错，拒绝在事件里</h4>
+            <p>把副本扩到 4，scale 命令只回了一句 scaled，看着像没拦住。其实 scale 只改期望副本数，不等 Pod 建出来；真正建 Pod 的是 ReplicaSet，它在准入阶段被配额拒绝。Deployment 状态里写着 ReplicaFailure、FailedCreate、3/4 replicas created，事件里是明确的 exceeded quota。排障时别只看命令回显，要看事件。</p>
+            <pre class="article-code">kubectl scale deploy/portal --replicas=4 -n week04-tenant
+kubectl get events -n week04-tenant --sort-by=.lastTimestamp | tail -5
+# Warning FailedCreate ... exceeded quota: tenant-quota,
+# requested: pods=1, used: pods=3, limited: pods=3
+kubectl scale deploy/portal --replicas=3 -n week04-tenant</pre>
+            <img src="assets/week04/01-quota-exceeded.png" alt="超配额 FailedCreate 事件" loading="lazy">
+            <h4>3. RBAC：租户能操作什么</h4>
+            <p>给租户建 ServiceAccount tenant-user，Role pod-reader 只给 pods 的 get/list/watch，RoleBinding 把两者绑在 week04-tenant 里。用 --as 模拟这个身份查权限：能看自己命名空间的 Pod，不能删 Pod，不能看 kube-system，不能看 Secret，依次 yes/no/no/no。再真删一次，三个 Pod 全被 Forbidden。验收口头题我答的是：Role 是命名空间级，权限只在指定 namespace 生效；ClusterRole 是集群级，作用于所有 namespace 和节点、存储类等集群资源。租户用 Role 是最小权限，给 ClusterRole 等于能碰别的租户。</p>
+            <pre class="article-code">kubectl auth can-i list pods -n week04-tenant --as=system:serviceaccount:week04-tenant:tenant-user   # yes
+kubectl auth can-i delete pods -n week04-tenant --as=system:serviceaccount:week04-tenant:tenant-user # no
+kubectl auth can-i list pods -n kube-system --as=system:serviceaccount:week04-tenant:tenant-user     # no
+kubectl auth can-i list secrets -n week04-tenant --as=system:serviceaccount:week04-tenant:tenant-user # no
+kubectl delete pod -n week04-tenant -l app=portal --as=system:serviceaccount:week04-tenant:tenant-user
+# Error from server (Forbidden): ... cannot delete resource "pods"</pre>
+            <img src="assets/week04/02-rbac-forbidden.png" alt="RBAC can-i 与越权 Forbidden" loading="lazy">
+            <h4>4. 节点维护：cordon、drain、uncordon</h4>
+            <p>3 个 Pod 正好分布在三台节点各 1 个。维护 worker-02 的标准顺序：cordon 先封新调度，节点状态变 SchedulingDisabled；drain 驱逐存量 Pod，--ignore-daemonsets 跳过系统 DaemonSet；Deployment 在 worker-01 补出新 Pod，1 秒 Running，副本仍是 3。PDB minAvailable=2 在这里的作用是约束自愿中断：驱逐过程至少保 2 个可用。修完 uncordon，三台恢复 Ready。注意 drain 只选只有 1 个业务 Pod 的节点，配额 pods=3 又有 PDB，选有 2 个 Pod 的节点会卡住。</p>
+            <pre class="article-code">kubectl get pods -n week04-tenant -o wide
+kubectl cordon k3s-worker-02
+kubectl drain k3s-worker-02 --ignore-daemonsets --delete-emptydir-data
+kubectl get pods -n week04-tenant -o wide
+kubectl uncordon k3s-worker-02
+kubectl get nodes</pre>
+            <img src="assets/week04/03-drain-uncordon.png" alt="drain 驱逐补齐与 uncordon 恢复" loading="lazy">
+            <h4>这一周真正学到的</h4>
+            <p>治理三件套各管一层：配额管总量，准入阶段拒绝；RBAC 管权限，最小化到命名空间；PDB 加 drain 管维护时的可用性。还有个排障习惯：命令回显正常不等于事情成了，scale 之后要看事件和状态。README、YAML 和 3 张证据截图已上传 GitHub 作品集仓库 projects/week04-tenant-governance/，验收通过。补充项目 P4 Linux 诊断顺延，下周进 Week 5 HAMi GPU 仿真。</p>` },
+          en: { cat: "Kubernetes", title: "Week 4: Tenant Governance — Quota, RBAC and Node Maintenance", html: `<p>Week 4: tenant governance on my 3-node K3s cluster — ResourceQuota limits, RBAC least privilege, and node maintenance with cordon/drain protected by a PDB.</p>
+            <h4>What I verified</h4>
+            <p>Scaling the portal deployment to 4 replicas was rejected at admission: FailedCreate, exceeded quota (pods used 3, limited 3) — the scale command itself reports success, the refusal lives in events. A tenant ServiceAccount bound to a namespace Role could list pods but not delete them, nor see kube-system or Secrets (yes/no/no/no, delete Forbidden). Draining worker-02 evicted its pod, a replacement came up on worker-01 within a second, replicas stayed at 3, and uncordon restored all nodes to Ready.</p>` }
         }
       ];
 
