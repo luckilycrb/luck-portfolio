@@ -1933,6 +1933,8 @@ kubectl get nodes</pre>
         {
           date: "2026.12.24",
           zh: { cat: "Kubernetes", title: "Week 5：HAMi GPU 切片调度——mock 注册与选卡", html: `<p>16 周计划第五周，进入 GPU 调度。我的 3 节点 K3s 是虚拟机，没有真 GPU，这周用 HAMi 2.11.0 自带的 mock-device-plugin 给 worker-01 注册虚拟 GPU，验证 HAMi 按显存和算力切分选卡的完整链路。先说清边界：mock 只验证调度、配额账和准入，证明不了 CUDA 执行、显存隔离、算力隔离和性能。</p>
+            <img src="assets/week05/00-hami-architecture.png" alt="HAMi GPU 虚拟化与调度架构图" loading="lazy">
+            <p>架构图先看全貌：用户提交 GPU Pod，MutatingWebhook 设置 schedulerName，Scheduler Extender 按显存/算力余量选节点与卡，Device Plugin 注册 vGPU 资源并在分配时注入设备，HAMi-Core 在容器内执行限制。图中 gpumem 16Gi、gpucores 4 是示意值，我实操申请的是 8000MB 和 30%。</p>
             <h4>1. 装 HAMi：两个开关</h4>
             <p>Helm 装 HAMi 到 kube-system，版本锁定 2.11.0。关键是两个开关：devicePlugin.enabled=false 关掉真 device plugin（没驱动起不来），mockDevicePlugin.enabled=true 开 chart 自带的 mock，mock 镜像 tag 用 latest。装完 helm list 看 chart 版本，get pods 看 hami-scheduler 2/2 Running，helm get values 确认开关没设错。</p>
             <pre class="article-code">helm repo add hami-charts https://project-hami.github.io/HAMi/
@@ -1981,6 +1983,7 @@ kubectl annotate node k3s-worker-01 hami.io/mutex.lock-</pre>
             <h4>这一周真正学到的</h4>
             <p>三组件分工说清了：webhook 拦截转调度，HAMi 调度器按显存/算力切片选卡，device plugin 负责 GPU 资源注册。annotation 和 label 的区别也落地了：label 筛选，annotation 存组件要读的数据，这周卡清单、分配记录、调度锁全是 annotation。和生产唯一的差别是卡清单来源：生产真 plugin 读 NVML 自动注册，装好 HAMi 后 YAML 只写资源申请；mock 没真卡才手写清单、手动补计数。申请、转调度、选卡、分配记录和生产一致。mock 练的是调度账，CUDA 和隔离以后上云 GPU 再验。HAMi 和 mock 留着，Week 6 做多租户 GPU 配额。</p>` },
           en: { cat: "Kubernetes", title: "Week 5: HAMi GPU Slicing — Mock Registration and Card Selection", html: `<p>Week 5 of my 16-week plan: GPU scheduling. My 3-node K3s cluster runs in VMs with no real GPU, so I used HAMi 2.11.0's bundled mock-device-plugin to register virtual GPUs on worker-01 and verify the full slicing chain. Boundary first: mock validates scheduling, quota accounting and admission only — not CUDA execution, memory/compute isolation, or performance.</p>
+            <img src="assets/week05/00-hami-architecture.png" alt="HAMi GPU virtualization and scheduling architecture" loading="lazy">
             <h4>What I verified</h4>
             <p>HAMi installed via Helm with the real device plugin off and mock on (image tag latest); scheduler 2/2 Running. I edited the mock DaemonSet to add a nodeSelector so mock runs only on the gpu-sim=true node. Registering 2 virtual NVIDIA-L4 cards (24576 MB each) made the node Allocatable show gpu 20 (slots, not cards: 2 x count 10), gpumem 49152, gpucores 200. A test pod requesting gpu 1 + gpumem 8000 + gpucores 30 landed on worker-01 with schedulerName rewritten to hami-scheduler by the webhook, allocated GPU-mock-1 with 8000/30. Mock skips real allocation, so I released the scheduling lock manually (bind-phase success, delete node mutex annotation) — in production the real plugin does that itself.</p>
             <img src="assets/week05/02-allocatable-l4.png" alt="Allocatable after registering 2x L4" loading="lazy">
