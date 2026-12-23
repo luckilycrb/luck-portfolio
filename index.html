@@ -1508,6 +1508,13 @@ document.getElementById("gate-in").focus();})();
 
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
+          <button type="button" class="blog-row" data-post-id="5">
+            <span class="blog-date">2026.12.24</span>
+            <span class="blog-title" data-i18n="post_5_title">Week 5：HAMi GPU 切片调度——mock 注册与选卡</span>
+            <span class="blog-cat" data-i18n="post_5_cat">Kubernetes</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
           <button type="button" class="blog-row" data-post-id="4">
             <span class="blog-date">2026.12.19</span>
             <span class="blog-title" data-i18n="post_4_title">Week 4：租户治理——配额、RBAC 与节点维护</span>
@@ -1665,6 +1672,8 @@ document.getElementById("gate-in").focus();})();
           post_3_cat: "Kubernetes",
           post_4_title: "Week 4：租户治理——配额、RBAC 与节点维护",
           post_4_cat: "Kubernetes",
+          post_5_title: "Week 5：HAMi GPU 切片调度——mock 注册与选卡",
+          post_5_cat: "Kubernetes",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1734,6 +1743,8 @@ document.getElementById("gate-in").focus();})();
           post_3_cat: "Kubernetes",
           post_4_title: "Week 4: Tenant Governance — Quota, RBAC and Node Maintenance",
           post_4_cat: "Kubernetes",
+          post_5_title: "Week 5: HAMi GPU Slicing — Mock Registration and Card Selection",
+          post_5_cat: "Kubernetes",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -1918,6 +1929,64 @@ kubectl get nodes</pre>
           en: { cat: "Kubernetes", title: "Week 4: Tenant Governance — Quota, RBAC and Node Maintenance", html: `<p>Week 4: tenant governance on my 3-node K3s cluster — ResourceQuota limits, RBAC least privilege, and node maintenance with cordon/drain protected by a PDB.</p>
             <h4>What I verified</h4>
             <p>Scaling the portal deployment to 4 replicas was rejected at admission: FailedCreate, exceeded quota (pods used 3, limited 3) — the scale command itself reports success, the refusal lives in events. A tenant ServiceAccount bound to a namespace Role could list pods but not delete them, nor see kube-system or Secrets (yes/no/no/no, delete Forbidden). Draining worker-02 evicted its pod, a replacement came up on worker-01 within a second, replicas stayed at 3, and uncordon restored all nodes to Ready.</p>` }
+        },
+        {
+          date: "2026.12.24",
+          zh: { cat: "Kubernetes", title: "Week 5：HAMi GPU 切片调度——mock 注册与选卡", html: `<p>16 周计划第五周，进入 GPU 调度。我的 3 节点 K3s 是虚拟机，没有真 GPU，这周用 HAMi 2.11.0 自带的 mock-device-plugin 给 worker-01 注册虚拟 GPU，验证 HAMi 按显存和算力切分选卡的完整链路。先说清边界：mock 只验证调度、配额账和准入，证明不了 CUDA 执行、显存隔离、算力隔离和性能。</p>
+            <h4>1. 装 HAMi：两个开关</h4>
+            <p>Helm 装 HAMi 到 kube-system，版本锁定 2.11.0。关键是两个开关：devicePlugin.enabled=false 关掉真 device plugin（没驱动起不来），mockDevicePlugin.enabled=true 开 chart 自带的 mock，mock 镜像 tag 用 latest。装完 helm list 看 chart 版本，get pods 看 hami-scheduler 2/2 Running，helm get values 确认开关没设错。</p>
+            <pre class="article-code">helm repo add hami-charts https://project-hami.github.io/HAMi/
+helm repo update hami-charts
+helm upgrade --install hami hami-charts/hami -n kube-system --version 2.11.0 \
+  --set devicePlugin.enabled=false \
+  --set mockDevicePlugin.enabled=true \
+  --set mockDevicePlugin.image.tag=latest \
+  --set mockDevicePlugin.image.pullPolicy=IfNotPresent \
+  --wait --timeout 8m
+helm list -n kube-system
+kubectl -n kube-system get pods -o wide | grep -i hami
+helm get values hami -n kube-system</pre>
+            <h4>2. mock 只跑一台：edit 改 nodeSelector</h4>
+            <p>mock 是 DaemonSet，默认三台节点都起，三台都会注册虚拟 GPU，选卡就不唯一。先给 worker-01 打自己的标签 gpu-sim=true，再用 kubectl edit 改 DaemonSet 的 Pod 模板，在 spec.template.spec 层、containers 上面加 nodeSelector。标签和 nodeSelector 对上才调度过去，这是 Week 1 练过的东西用在 DaemonSet 上。改完 mock 只剩 worker-01 一个 Running。注意这是直接改 chart 生成的对象，helm upgrade 会覆盖。</p>
+            <pre class="article-code">kubectl label node k3s-worker-01 gpu-sim=true --overwrite
+kubectl -n kube-system edit ds hami-mock-device-plugin
+#   spec.template.spec 层加（缩进与 containers 对齐）：
+#       nodeSelector:
+#         gpu-sim: "true"
+kubectl -n kube-system get pods -o wide | grep -i mock</pre>
+            <h4>3. 注册虚拟 GPU：卡清单贴 annotation</h4>
+            <p>注册分两条：patch 补计数资源 nvidia.com/gpu=20，annotate 把卡清单文件贴到节点 annotation hami.io/node-nvidia-register，mock 读它注册 gpumem 和 gpucores。卡清单是我改的参数：2 张 NVIDIA-L4，单卡 devmem 24576。等 mock 下一轮刷新，节点 Allocatable 出现 gpu 20、gpumem 49152、gpucores 200。中途查到过 81920，那是改参数前 2 张 A100 的旧值还没刷掉——注册类操作查太早会看到旧值，排查先等一轮再下结论。</p>
+            <pre class="article-code">kubectl patch node k3s-worker-01 --subresource=status --type=json \
+  -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"20"}]'
+kubectl annotate node k3s-worker-01 --overwrite \
+  "hami.io/node-nvidia-register=$(cat ~/week05/fake-gpus.json)"
+sleep 30
+kubectl get node k3s-worker-01 -o jsonpath='{.status.allocatable}' | tr ',' '\n' | grep nvidia
+kubectl describe node k3s-worker-01 | grep -A12 Allocatable</pre>
+            <img src="assets/week05/02-allocatable-l4.png" alt="2 张 L4 注册后 Allocatable gpu 20 gpumem 49152 gpucores 200" loading="lazy">
+            <p>这里最容易误解的是 20：它不是卡数，是槽位数，2 张卡乘每卡 count 10。gpumem 是总显存 MB，24576 乘 2 等于 49152；gpucores 每卡 100。GPU 在 K8s 里就是节点资源，注册进 Allocatable 调度器才看得见，和 CPU、内存一个道理。生产排查 GPU Pod Pending，第一步就是 describe node 看 Allocatable 到底注册了多少。</p>
+            <h4>4. 申请切片：webhook 转调度，HAMi 选卡</h4>
+            <p>测试 Pod 申请 gpu 1 个槽位、gpumem 8000MB、gpucores 30%，三样一起写才证明切分。apply 后 Pod Running 在 worker-01。证据看两处：YAML 里我没写 schedulerName，apply 后它自己变成了 hami-scheduler——能改它的只有 HAMi 的 webhook，创建 Pod 时拦截到 GPU 申请，把调度权从默认调度器转给 HAMi；分配 annotation 里写着 GPU-mock-1、8000、30，正好是申请的数，HAMi 选了第二张卡。</p>
+            <pre class="article-code">kubectl apply -f ~/week05/gpu-test.yaml
+kubectl wait pod/gpu-test --for=condition=PodScheduled --timeout=120s
+kubectl get pod gpu-test -o wide
+kubectl get pod gpu-test -o jsonpath='{.spec.schedulerName}{"\n"}{.metadata.annotations.hami\.io/vgpu-devices-allocated}{"\n"}'
+# hami-scheduler
+# GPU-mock-1,NVIDIA,8000,30:;</pre>
+            <img src="assets/week05/03-gpu-test-scheduled.png" alt="gpu-test Running 在 worker-01，schedulerName 与分配 annotation" loading="lazy">
+            <h4>5. 调度锁：mock 不解锁，手动补</h4>
+            <p>HAMi 选卡时给节点上锁，防两个 Pod 同时抢同一张卡算错账。生产真 device plugin 分配完自动解锁，mock 跳过真分配，Pod 的 bind-phase 停在 allocating，锁不放的话下一个 GPU Pod 要等 5 分钟过期。手动补两条：Pod 标 success，删节点上的锁 annotation。这是我觉得这周最值钱的理解点——锁为什么存在、谁负责放。</p>
+            <pre class="article-code">kubectl annotate pod gpu-test hami.io/bind-phase=success --overwrite
+kubectl annotate node k3s-worker-01 hami.io/mutex.lock-</pre>
+            <h4>这一周真正学到的</h4>
+            <p>三组件分工说清了：webhook 拦截转调度，HAMi 调度器按显存/算力切片选卡，device plugin 负责 GPU 资源注册。annotation 和 label 的区别也落地了：label 筛选，annotation 存组件要读的数据，这周卡清单、分配记录、调度锁全是 annotation。和生产唯一的差别是卡清单来源：生产真 plugin 读 NVML 自动注册，装好 HAMi 后 YAML 只写资源申请；mock 没真卡才手写清单、手动补计数。申请、转调度、选卡、分配记录和生产一致。mock 练的是调度账，CUDA 和隔离以后上云 GPU 再验。HAMi 和 mock 留着，Week 6 做多租户 GPU 配额。</p>` },
+          en: { cat: "Kubernetes", title: "Week 5: HAMi GPU Slicing — Mock Registration and Card Selection", html: `<p>Week 5 of my 16-week plan: GPU scheduling. My 3-node K3s cluster runs in VMs with no real GPU, so I used HAMi 2.11.0's bundled mock-device-plugin to register virtual GPUs on worker-01 and verify the full slicing chain. Boundary first: mock validates scheduling, quota accounting and admission only — not CUDA execution, memory/compute isolation, or performance.</p>
+            <h4>What I verified</h4>
+            <p>HAMi installed via Helm with the real device plugin off and mock on (image tag latest); scheduler 2/2 Running. I edited the mock DaemonSet to add a nodeSelector so mock runs only on the gpu-sim=true node. Registering 2 virtual NVIDIA-L4 cards (24576 MB each) made the node Allocatable show gpu 20 (slots, not cards: 2 x count 10), gpumem 49152, gpucores 200. A test pod requesting gpu 1 + gpumem 8000 + gpucores 30 landed on worker-01 with schedulerName rewritten to hami-scheduler by the webhook, allocated GPU-mock-1 with 8000/30. Mock skips real allocation, so I released the scheduling lock manually (bind-phase success, delete node mutex annotation) — in production the real plugin does that itself.</p>
+            <img src="assets/week05/02-allocatable-l4.png" alt="Allocatable after registering 2x L4" loading="lazy">
+            <img src="assets/week05/03-gpu-test-scheduled.png" alt="gpu-test scheduled by hami-scheduler" loading="lazy">
+            <h4>Takeaway</h4>
+            <p>Webhook reroutes, HAMi scheduler picks a card by memory/compute headroom, device plugin registers resources. The only difference from production is where the card list comes from: real plugin reads NVML and registers automatically; mock needs a hand-written annotation. Request, rerouting, card selection and allocation records are identical.</p>` }
         }
       ];
 
