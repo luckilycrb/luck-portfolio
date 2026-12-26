@@ -1514,6 +1514,13 @@ document.getElementById("gate-in").focus();})();
 
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
+          <button type="button" class="blog-row" data-post-id="6">
+            <span class="blog-date">2026.12.27</span>
+            <span class="blog-title" data-i18n="post_6_title">Week 6：多租户 GPU 配额——拒绝与 Pending 的区别</span>
+            <span class="blog-cat" data-i18n="post_6_cat">Kubernetes</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
           <button type="button" class="blog-row" data-post-id="5">
             <span class="blog-date">2026.12.24</span>
             <span class="blog-title" data-i18n="post_5_title">Week 5：HAMi GPU 切片调度——mock 注册与选卡</span>
@@ -1680,6 +1687,8 @@ document.getElementById("gate-in").focus();})();
           post_4_cat: "Kubernetes",
           post_5_title: "Week 5：HAMi GPU 切片调度——mock 注册与选卡",
           post_5_cat: "Kubernetes",
+          post_6_title: "Week 6：多租户 GPU 配额——拒绝与 Pending 的区别",
+          post_6_cat: "Kubernetes",
           footer_top: "返回顶部",
           modal_kicker: "GET IN TOUCH",
           modal_title: "联系 luck",
@@ -1751,6 +1760,8 @@ document.getElementById("gate-in").focus();})();
           post_4_cat: "Kubernetes",
           post_5_title: "Week 5: HAMi GPU Slicing — Mock Registration and Card Selection",
           post_5_cat: "Kubernetes",
+          post_6_title: "Week 6: Multi-Tenant GPU Quota — Rejection vs Pending",
+          post_6_cat: "Kubernetes",
           footer_top: "Back to Top",
           modal_kicker: "GET IN TOUCH",
           modal_title: "Contact luck",
@@ -2001,6 +2012,51 @@ kubectl annotate node k3s-worker-01 hami.io/mutex.lock-</pre>
             <img src="assets/week05/03-gpu-test-scheduled.png" alt="gpu-test scheduled by hami-scheduler" loading="lazy">
             <h4>Takeaway</h4>
             <p>Webhook reroutes, HAMi scheduler picks a card by memory/compute headroom, device plugin registers resources. The only difference from production is where the card list comes from: real plugin reads NVML and registers automatically; mock needs a hand-written annotation. Request, rerouting, card selection and allocation records are identical.</p>` }
+        }        ,
+        {
+          date: "2026.12.27",
+          files: ["assets/week06/quota.yaml", "assets/week06/gpu-pod.yaml"],
+          zh: { cat: "Kubernetes", title: "Week 6：多租户 GPU 配额——拒绝与 Pending 的区别", html: `<p>Week 5 用 HAMi mock 在 worker-01 注册了 2 张虚拟 L4（单卡显存 24576 MB，节点 Allocatable gpu 20 / gpumem 49152 / gpucores 200），验证了单 Pod 切片选卡。Week 6 加租户层：两个租户各有 GPU 配额，超配额直接拒绝。生产多租户平台靠 ResourceQuota 隔离，防一个团队把卡全占了。边界先说清：mock 只验证配额记账、拒绝逻辑与调度选卡，不证明真卡显存/算力隔离。</p>
+            <h4>1. 两租户配额</h4>
+            <p>GPU 三项进配额写 requests.nvidia.com/gpu、requests.nvidia.com/gpumem、requests.nvidia.com/gpucores。配额数的是 requests：调度器按 requests 判断节点放不放得下，limits 是容器运行时上限；GPU 资源 limits 写多少 requests 自动补多少，所以配额键写 requests。tenant-a 配额 gpu 10 / gpumem 40960 / gpucores 150，tenant-b gpu 4 / gpumem 16384 / gpucores 60——tenant-b 的显存配额只能放两个 8000 的 Pod，第三个必然超。</p>
+            <pre class="article-code">kubectl apply -f ~/week06/quota.yaml
+kubectl describe resourcequota gpu-quota -n tenant-a
+kubectl describe resourcequota gpu-quota -n tenant-b</pre>
+            <h4>2. tenant-a 正常投放</h4>
+            <p>Pod 模板申请 gpu 1 + gpumem 8000 + gpucores 30。a-1、a-2 投进 tenant-a 都 Running，每个调度完释放调度锁（mock 不自动解锁，Week 5 的动作）。配额 Used 为 gpu 2 / gpumem 16000 / gpucores 60，正好是两个 Pod 申请总和，记账对得上。</p>
+            <pre class="article-code">kubectl apply -f ~/week06/gpu-pod.yaml
+kubectl annotate pod a-1 -n tenant-a hami.io/bind-phase=success --overwrite
+kubectl annotate node k3s-worker-01 hami.io/mutex.lock-
+kubectl describe resourcequota gpu-quota -n tenant-a</pre>
+            <img src="assets/week06/01-quota-used.png" alt="tenant-a 配额 Used gpu 2 gpumem 16000 gpucores 60" loading="lazy">
+            <h4>3. tenant-b 超配额：建不出来</h4>
+            <p>b-1、b-2 正常，Used gpumem 16k/16384、gpucores 60/60。再投 b-3，创建直接失败：exceeded quota: gpu-quota，gpucores 和 gpumem 双超，Pod 建不出来。这是配额层拒绝——还没轮到调度器，API 准入就拦了。配额拒绝不排队，训练作业要排队等卡是后面 Kueue 的事，拒绝和排队是两种治理。</p>
+            <img src="assets/week06/02-quota-forbidden.png" alt="b-3 超配额 Forbidden，gpucores 与 gpumem 双超" loading="lazy">
+            <h4>4. 排错：调度锁未释放，b-2 Pending</h4>
+            <p>实验中途真实发生的一次故障。现象：b-1 正常，b-2 投进去一直 Pending。describe pod 看事件，反复 FailedScheduling，hami-scheduler 报告 node k3s-worker-01 has been locked within 5m0s: node lock contention；FilteringSucceed 显示节点能 fit，卡在 BindingFailed。</p>
+            <p>排查先排除两类：不是配额问题，b-2 在配额内、Pod 已建出来（配额拒绝是建不出来）；不是资源不够，FilteringSucceed 说明卡上有余量。事件明说 node lock contention，是节点调度锁被占用。</p>
+            <p>根因：HAMi 选卡后给节点加 mutex 锁，防两个 Pod 并发抢同一张卡算错账。生产真实 device plugin 在 Allocate 后自动释放；mock 跳过真 Allocate，锁不自动开。b-1 调度后没释放锁就投 b-2，b-2 绑不上。锁 5 分钟自动过期，但不等它，手动释放：</p>
+            <pre class="article-code">kubectl annotate pod b-1 -n tenant-b hami.io/bind-phase=success --overwrite
+kubectl annotate node k3s-worker-01 hami.io/mutex.lock-
+kubectl get pods -n tenant-b</pre>
+            <p>释放后 b-2 立刻 Running，之后每个 GPU Pod 调度完先释放锁再投下一个。生产对照：真实环境锁由插件自动释放，手动释放是 mock 练习动作；但排查思路通用——Pod Pending 先 describe 看事件，区分配额拒绝（建不出来）、资源不足、锁竞争三类，别一上来就改配额或重启。</p>
+            <h4>5. 配额够、单卡不够：建出来排不上</h4>
+            <p>删 a-1、a-2 后投 big-1，申请 gpumem 30000。tenant-a 配额 40960 够，配额层放行；但单卡只有 24576，一个 Pod 的显存不能拆到两张卡上，HAMi 选不出卡。Pod 建出来 Pending，事件 CardInsufficientMemory，两张卡都不够。节点 gpumem 总量 49152 不代表一个 Pod 能申请 30000，单卡 devmem 才是上限——查单卡显存看卡清单 annotation，Allocatable 的 gpumem 是所有卡总和。</p>
+            <pre class="article-code">kubectl describe pod big-1 -n tenant-a | tail -20
+kubectl get events -n tenant-a --sort-by=.lastTimestamp | tail -10</pre>
+            <img src="assets/week06/03-big1-pending.png" alt="big-1 Pending，事件 CardInsufficientMemory" loading="lazy">
+            <h4>这一周真正学到的</h4>
+            <p>两种失败分清了：b-3 是配额层拒绝，建不出来；big-1 是调度层选不出卡，建出来 Pending。配额为什么数 requests、超卖为什么存在也落地了：两租户配额总和 gpumem 57344 超过节点总量 49152，谁先来谁占，后来者被拦或 Pending；生产 Pod 很少长期跑满 requests，超卖提利用率，代价是争抢时等释放。加上中途自己排查出的调度锁故障，这周的收获不只是配额 YAML，而是 Pending 时先看事件、分层的排查顺序。HAMi 和 mock 留着，Week 7 做多 Pod 共享与调度策略。</p>` },
+          en: { cat: "Kubernetes", title: "Week 6: Multi-Tenant GPU Quota — Rejection vs Pending", html: `<p>Week 6 adds a tenant layer on Week 5's HAMi mock (2 virtual L4s on worker-01, 24576 MB each): two tenants with GPU quotas, over-quota requests rejected outright. Mock validates quota accounting, rejection and card selection only — not real VRAM/compute isolation.</p>
+            <h4>What I verified</h4>
+            <p>tenant-a quota gpu 10 / gpumem 40960 / gpucores 150, tenant-b gpu 4 / gpumem 16384 / gpucores 60, written as requests.nvidia.com/* because quota counts requests (the scheduler also decides by requests; limits are the runtime cap, and GPU limits auto-fill requests). Two 8000 MB pods in tenant-a ran fine, quota Used 2 / 16000 / 60. In tenant-b the third pod was Forbidden at creation: exceeded quota, gpucores and gpumem both over — quota-layer rejection, the pod is never created. Then a pod requesting gpumem 30000 passed tenant-a's 40960 quota but stayed Pending with CardInsufficientMemory: a single card has only 24576 MB and one pod's VRAM cannot span two cards — scheduling-layer failure, created but unplaceable.</p>
+            <img src="assets/week06/01-quota-used.png" alt="tenant-a quota Used gpu 2 gpumem 16000 gpucores 60" loading="lazy">
+            <img src="assets/week06/02-quota-forbidden.png" alt="b-3 Forbidden, exceeded quota" loading="lazy">
+            <h4>Troubleshooting: unreleased scheduling lock</h4>
+            <p>Mid-experiment, b-2 stayed Pending. Describe events showed FailedScheduling with "node k3s-worker-01 has been locked within 5m0s: node lock contention", while FilteringSucceed said the node fits. Not quota (the pod was created, within quota), not capacity (filtering passed) — the node scheduling lock from b-1 was still held. HAMi locks the node after card selection to prevent concurrent grabs; the real device plugin releases it after Allocate, mock skips Allocate so it must be released manually. Annotating b-1 bind-phase=success and deleting the node mutex.lock annotation let b-2 schedule immediately. In production the plugin unlocks itself, but the triage order generalizes: describe first, separate quota rejection, capacity shortage, and lock contention.</p>
+            <img src="assets/week06/03-big1-pending.png" alt="big-1 Pending, CardInsufficientMemory" loading="lazy">
+            <h4>Takeaway</h4>
+            <p>Rejection vs Pending are different layers: quota Forbidden means never created; CardInsufficientMemory means created but no single card fits. Combined quotas (57344) oversubscribe the node total (49152) on purpose — production pods rarely hold full requests, so overselling raises utilization at the cost of contention.</p>` }
         }
       ];
 
