@@ -1179,12 +1179,35 @@
   </style>
 </head>
 <body>
-<div id="gate" style="position:fixed;inset:0;background:#111;color:#f5f5f0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:9999;font-family:monospace">
-<div style="font-size:20px">luck</div>
-<div style="color:#888;font-size:13px">输入名字缩写进入</div>
-<input id="gate-in" autocomplete="off" style="background:#1c1c1c;border:1px solid #333;color:#f5f5f0;padding:10px 14px;font-family:monospace;font-size:16px;text-align:center;outline:none">
-<button id="gate-btn" style="background:#f5f5f0;color:#111;border:none;padding:8px 28px;font-family:monospace;cursor:pointer">进入</button>
-<div id="gate-err" style="color:#c0392b;font-size:13px;height:16px"></div>
+<style>
+.gate-overlay,.gate-overlay *{box-sizing:border-box}
+.gate-overlay{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:24px 20px 10vh;background:#0b0b0c;color:#ededef;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.gate-panel{width:100%;max-width:340px}
+.gate-header{display:flex;align-items:baseline;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid #1f1f23}
+.gate-title{margin:0;font-size:20px;font-weight:500;letter-spacing:-0.02em}
+.gate-tag{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#707078;user-select:none}
+.gate-hint{margin:22px 0 12px;font-size:13px;color:#8a8a93}
+.gate-form{display:flex;gap:8px}
+.gate-input{flex:1;min-width:0;height:40px;padding:0 12px;border:1px solid #27272c;border-radius:2px;background:#101012;color:#ededef;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;letter-spacing:0.08em;outline:none;transition:border-color .18s,background .18s}
+.gate-input:hover{border-color:#3a3a41}
+.gate-input:focus{border-color:#8a8a93;background:#141417}
+.gate-button{flex-shrink:0;height:40px;padding:0 18px;border:1px solid #2e2e34;border-radius:2px;background:#161619;color:#e2e2e6;font-size:13px;font-weight:500;letter-spacing:0.06em;cursor:pointer;transition:background .18s,color .18s,transform .08s}
+.gate-button:hover{background:#e6e6ea;border-color:#e6e6ea;color:#0b0b0c}
+.gate-button:active{transform:translateY(1px)}
+.gate-error{min-height:20px;margin:10px 0 0;font-size:12px;color:#c76b6b;opacity:0;transition:opacity .18s}
+.gate-error:not(:empty){opacity:1}
+@media(max-width:480px){.gate-input{font-size:16px}}
+</style>
+<div class="gate-overlay" id="gate" role="dialog" aria-modal="true">
+<div class="gate-panel">
+<div class="gate-header"><h1 class="gate-title">luck</h1><span class="gate-tag">gate</span></div>
+<p class="gate-hint">输入名字缩写进入</p>
+<div class="gate-form">
+<input class="gate-input" id="gate-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="名字缩写">
+<button class="gate-button" id="gate-btn" type="button">进入</button>
+</div>
+<p class="gate-error" id="gate-err" role="alert"></p>
+</div>
 </div>
 <script>
 (function(){var H="38317beee1d7ea072b403e077be6357719f8af186fafad4cacf5b3533b1b4cd5";
