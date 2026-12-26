@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: frag-0
+  annotations:
+    nvidia.com/use-gpuuuid: GPU-mock-0
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "echo frag-0; sleep 900"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+          nvidia.com/gpumem: 8000
+          nvidia.com/gpucores: 30
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: frag-1
+  annotations:
+    nvidia.com/use-gpuuuid: GPU-mock-1
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "echo frag-1; sleep 900"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+          nvidia.com/gpumem: 8000
+          nvidia.com/gpucores: 30

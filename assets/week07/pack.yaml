@@ -1,0 +1,53 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pack-1
+  annotations:
+    hami.io/gpu-scheduler-policy: binpack
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "echo pack-1; sleep 900"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+          nvidia.com/gpumem: 8000
+          nvidia.com/gpucores: 30
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pack-2
+  annotations:
+    hami.io/gpu-scheduler-policy: binpack
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "echo pack-2; sleep 900"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+          nvidia.com/gpumem: 8000
+          nvidia.com/gpucores: 30
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pack-3
+  annotations:
+    hami.io/gpu-scheduler-policy: binpack
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "echo pack-3; sleep 900"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+          nvidia.com/gpumem: 8000
+          nvidia.com/gpucores: 30

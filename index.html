@@ -1514,6 +1514,13 @@ document.getElementById("gate-in").focus();})();
 
         <!-- Blog List -->
         <div class="blog-list reveal" id="blogList">
+          <button type="button" class="blog-row" data-post-id="7">
+            <span class="blog-date">2026.12.27</span>
+            <span class="blog-title" data-i18n="post_7_title">Week 7：多 Pod 共享一张卡——binpack、spread、mutex 与碎片</span>
+            <span class="blog-cat" data-i18n="post_7_cat">Kubernetes</span>
+            <span class="blog-arrow">-&gt;</span>
+          </button>
+
           <button type="button" class="blog-row" data-post-id="6">
             <span class="blog-date">2026.12.27</span>
             <span class="blog-title" data-i18n="post_6_title">Week 6：多租户 GPU 配额——拒绝与 Pending 的区别</span>
@@ -1687,6 +1694,8 @@ document.getElementById("gate-in").focus();})();
           post_4_cat: "Kubernetes",
           post_5_title: "Week 5：HAMi GPU 切片调度——mock 注册与选卡",
           post_5_cat: "Kubernetes",
+          post_7_title: "Week 7：多 Pod 共享一张卡——binpack、spread、mutex 与碎片",
+          post_7_cat: "Kubernetes",
           post_6_title: "Week 6：多租户 GPU 配额——拒绝与 Pending 的区别",
           post_6_cat: "Kubernetes",
           footer_top: "返回顶部",
@@ -1760,6 +1769,8 @@ document.getElementById("gate-in").focus();})();
           post_4_cat: "Kubernetes",
           post_5_title: "Week 5: HAMi GPU Slicing — Mock Registration and Card Selection",
           post_5_cat: "Kubernetes",
+          post_7_title: "Week 7: Multi-Pod GPU Sharing — Binpack, Spread, Mutex, Fragmentation",
+          post_7_cat: "Kubernetes",
           post_6_title: "Week 6: Multi-Tenant GPU Quota — Rejection vs Pending",
           post_6_cat: "Kubernetes",
           footer_top: "Back to Top",
@@ -2148,7 +2159,116 @@ kubectl get events -n tenant-a --sort-by=.lastTimestamp | tail -10</pre>
 <p>ResourceQuota rejects without queueing, right for long-running services where over-quota means misconfiguration. Training batches routinely exceed card count and should queue until earlier jobs finish; that is Kueue (Week 8), which suspends jobs and admits them when quota frees up. The layers compose: quota caps how much, Kueue decides when, HAMi decides which card. Production multi-tenancy: one namespace per team, RBAC for who may operate (Week 4), quota for totals, quota sized in whole-card or common slice multiples with LimitRange defaults, oversubscription plus priority, batch borrowing through Kueue cohorts, per-tenant Used/Hard and Pending monitoring, and cost metering by actual occupancy. This experiment is the minimal version: two namespaces, two quotas, three failure modes. Cleanup deletes both namespaces; HAMi and the mock stay for Week 7.</p>
 <h4>7. What this week actually taught</h4>
 <p>Quota counts requests, the scheduler judges by requests, limits are a runtime ceiling, and extended-resource limits auto-fill requests. Rejection happens at admission, Pending at scheduling, and Pod existence is the first diagnostic cut. A single card is a hard boundary; check devmem, not the node total. Oversubscription buys utilization at the cost of contention; rejection, queueing, and card selection are separate layers. Mock boundary: this verifies quota accounting, rejection logic, and card selection only, not real VRAM/compute isolation, CUDA, or performance; manual lock release is mock-only.</p>` }
+        },
+        {
+          date: "2026.12.27",
+          files: ["assets/week07/share.yaml", "assets/week07/pack.yaml", "assets/week07/mutex.yaml", "assets/week07/frag.yaml", "assets/week07/big.yaml"],
+          zh: { cat: "Kubernetes", title: "Week 7：多 Pod 共享一张卡——binpack、spread、mutex 与碎片", html: `<p>Week 5 用 HAMi mock 在 worker-01 注册了 2 张虚拟 L4，单卡显存 24576 MB、算力 100、槽位 10，节点 Allocatable 是 gpu 20 / gpumem 49152 / gpucores 200，验证了单个 Pod 切片选卡。Week 6 加了租户层：两个命名空间各有 GPU 配额，超配额在准入阶段直接 Forbidden，配额够但单卡不够则 Pending。Week 7 往下走一层，看多个 Pod 真的挤到同一批卡上时，调度器按什么规则选卡。这一层在生产里天天发生：一个节点 8 张卡，几十个推理 Pod 各切 8 GB 显存，选卡策略直接决定利用率和延迟。塞得太散，每张卡都剩一点零头，大任务来了没整卡可用；塞得太挤，同一张卡上的 Pod 互相抢算力，延迟抖动。HAMi 给了三档策略：spread 分散、binpack 紧凑、mutex 独占。这一周四个实验把三档都跑一遍，最后人为制造一次碎片 Pending，再亲手解掉。中途还踩了一个复制 YAML 没改数值的坑，排查过程一起写进来，因为它比实验本身更接近真实运维。</p>
+<h4>1. 选卡策略是什么，两层默认值怎么记</h4>
+<p>先分清两层。HAMi 的调度策略分节点层和卡层，键名不同、默认值相反，这是最容易记混的地方。节点层键是 hami.io/node-scheduler-policy，决定 Pod 优先落哪个节点，默认 binpack，尽量把 Pod 塞进同一个节点，先填满一台机器再开下一台，省电也方便整机维护。卡层键是 hami.io/gpu-scheduler-policy，决定节点内落哪张卡，默认 spread，尽量分散到不同卡，减少同卡竞争。所以默认组合是：先填满一个节点，节点内 Pod 分散到各卡。我的集群只有一个 GPU 节点，节点层看不出效果，这周实验全在卡层。</p>
+<p>binpack 和 spread 本质是排序打分。调度器给每张候选卡按槽位、算力、显存利用率算分，binpack 选分最高的，也就是最满的那张，把新 Pod 继续往里塞；spread 选分最低的，也就是最空的那张。注意两者都只在能装下的卡里选，装不下的卡先被 Filtering 阶段淘汰，策略只决定装得下时偏好哪张。mutex 是 2.10 之后加的第三档：只接受完全没人用的空卡，卡上只要有一个 Pod 就不去，哪怕余量绰绰有余。它管的不是排序偏好，而是硬条件。</p>
+<p>策略写在 Pod 的 annotation 里覆盖默认值，不用改全局配置。annotation 是挂在对象上的附加说明，不参与运行，专门给调度器这类组件读。这周它出现三次：写策略、钉卡、HAMi 写回分配记录。和 label 的区别是 label 用来筛选分组，annotation 存任意信息。查 Pod 落哪张卡就是查 HAMi 写回的 annotation：</p>
+<pre class="article-code">kubectl get pod share-1 -o yaml | grep allocated
+# hami.io/vgpu-devices-allocated: GPU-mock-1,NVIDIA,8000,30:;</pre>
+<p>allocated 就是已分配，这行记录分到哪张卡、厂商、显存、算力。节点 Allocatable 只能看总量 49152，看不出每张卡的分布，分布只能逐个 Pod 查 allocated 拼出来。记住这点，碎片排查全靠它。</p>
+<h4>2. 实验一：默认 spread，三个小 Pod 怎么分</h4>
+<p>share-1、share-2、share-3 各申请 gpumem 8000 / gpucores 30，不写策略 annotation，走默认。先预测再验证：卡层默认 spread，三个 Pod 应该分散到两张卡，2+1 分布，不会全挤一张。逐个 apply，每调度成功一个就释放调度锁。锁这件事 Week 5、6 都遇到过：HAMi 选卡后给节点加 mutex 锁防并发选卡算重账，生产由 device plugin 完成真分配后自动删，mock 跳过真分配要手动释放，不然下一个 Pod 等 5 分钟锁过期。share-1 先 Running，share-2、share-3 一度 Pending，就是锁没释放，释放后依次起来。</p>
+<pre class="article-code">kubectl apply -f share.yaml
+kubectl annotate pod share-1 hami.io/bind-phase=success --overwrite
+kubectl annotate node k3s-worker-01 hami.io/mutex.lock-
+kubectl get pods -o wide</pre>
+<p>三个都 Running 后查落卡：share-1 在 GPU-mock-1，share-2、share-3 在 GPU-mock-0。2+1 分布，符合 spread 预期。为什么不是严格轮流 1、0、1？因为 spread 按利用率打分选最空的：share-1 落 mock-1 后 mock-0 更空，share-2 去 mock-0；此时两卡各一个、利用率相同，share-3 选哪张都合理，落 mock-0 说明同分时有自己的决胜规则。spread 保证的是不扎堆，不是精确轮询。</p>
+<img src="assets/week07/01-spread.png" alt="默认 spread 三个 Pod 2+1 分布" loading="lazy">
+<p>业务上 spread 适合延迟敏感和多租户场景：在线推理要低延迟，同卡 Pod 抢算力会让 P99 抖动，分散到不同卡把干扰摊开；多租户时分散也避免某个租户的突发负载拖垮同卡邻居。代价是每张卡都留零头，利用率上不去，大任务容易没整卡。这正是下一个实验要对照的。</p>
+<h4>3. 实验二：binpack，三个 Pod 塞满一张卡</h4>
+<p>删掉三个 share，建 pack-1、pack-2、pack-3，规格相同，只在 annotation 加 hami.io/gpu-scheduler-policy: binpack。预测：三个 8000 全塞同一张卡，24000/24576，算力 90/100，另一张全空。逐个 apply、释放锁、查落卡，结果三个全在 GPU-mock-1，mock-0 没有任何 Pod 分配。预测对上。</p>
+<img src="assets/week07/02-binpack.png" alt="binpack 三个 Pod 全塞 GPU-mock-1" loading="lazy">
+<p>怎么确认一张满一张空？还是拼 allocated：三个 pack 全写 GPU-mock-1，各 8000/30，合计 24000/90，mock-1 只剩 576 MB 显存和 10 算力；没有任何 Pod 的 allocated 写 GPU-mock-0，所以 mock-0 全空。单卡资源没有现成命令直接看，总量看注册 annotation 的 devmem/devcore，已用靠 allocated 求和，剩余自己减。生产真卡有 DCGM 指标直接看每卡利用率，那是后面 Prometheus 和 DCGM 的内容，mock 没有这个，只能记账。</p>
+<p>binpack 适合小任务密集部署和开发测试：小模型推理、批处理碎任务塞满几张卡，腾出整卡给大任务，也方便把空节点关机省电。公开案例里有车企用 HAMi binpack 把小模型推理紧凑部署提利用率。代价是同卡竞争：三个 Pod 共享一张卡的算力，真卡上会互相影响，延迟敏感业务不用它。选策略就是在利用率和延迟之间选边，没有免费的。</p>
+<h4>4. 实验三：mutex，只肯用空卡</h4>
+<p>保持三个 pack 在跑，mock-1 满、mock-0 空。建 mutex-1，annotation 写 hami.io/gpu-scheduler-policy: mutex，申请 8000。预测落空卡 mock-0，不去挤 pack 那张。apply 后查 allocated，确实 GPU-mock-0。再建 mutex-2，同样的 mutex：此时两张卡都有人，预测 Pending。结果 Pending，describe 事件写得明明白白：</p>
+<pre class="article-code">Warning  FailedScheduling  hami-scheduler
+  0/3 nodes are available: 1 2/2 ExclusiveDeviceAllocateConflict, 2 node unregistered.
+Warning  FilteringFailed  hami-scheduler
+  1 nodes ExclusiveDeviceAllocateConflict(k3s-worker-01)</pre>
+<img src="assets/week07/03-mutex.png" alt="mutex-2 Pending ExclusiveDeviceAllocateConflict" loading="lazy">
+<p>2/2 ExclusiveDeviceAllocateConflict，两张卡都因为非空被淘汰。注意 mock-0 上只有 mutex-1 的 8000，还剩 16576 显存，装 mutex-2 绰绰有余，它就是不去。这就是 mutex 和 binpack/spread 的本质区别：后两者是偏好，装得下就可能去；mutex 是硬条件，非空卡直接出局。</p>
+<p>口头题里问 mutex 和整卡申请的区别。mutex 只保证调度那一刻选的是空卡，之后别的普通 Pod 仍然可以被调度到这张卡上来共享，它不占满资源；整卡申请是把 gpumem 申请到整卡容量或直接申请整卡，运行期间别人切不进来。mutex 适合启动时要干净卡的任务，比如启动阶段要独占显存加载模型、做基准测试怕干扰；整卡适合训练、大模型推理、强隔离。把 mutex 当整卡用是误解，它只管进门那一下。</p>
+<h4>5. 实验四：碎片，节点总量够但 Pod Pending</h4>
+<p>删全部 Pod，重新构造碎片。frag-0、frag-1 各 8000，用 annotation nvidia.com/use-gpuuuid 分别钉在 GPU-mock-0 和 GPU-mock-1。钉卡就是强制指定用哪张卡，不许调度器自己挑，uuid 是卡的唯一编号，真卡上是 GPU-xxxx 一串，mock 里是 GPU-mock-0/1。平时不写钉卡，生产里用于故障隔离或特定卡型号绑定；这步用它是为了保证余量分散，制造确定的碎片局面。两个 frag 起来后每卡剩 24576-8000=16576。</p>
+<p>再投 big-1，申请 gpumem 20000 / gpucores 30。先算账：节点总余量 16576×2=33152，大于 20000，看总量够；但 Pod 的显存不能跨卡拼，切片是把一张卡分给多个 Pod，不是一个 Pod 横跨两张卡。单卡余量 16576 小于 20000，两张都不够，预测 Pending。apply 后 big-1 Pending，事件 2/2 CardInsufficientMemory，和 Week 6 big-1 申请 30000 超单卡容量是同一个事件名，但原因不同：Week 6 是申请本身超过单卡总容量，永远不可能；这次申请 20000 小于单卡 24576，只是当前余量被切碎了，腾一腾就能装。分清这两种 CardInsufficientMemory，处理办法完全不同。</p>
+<img src="assets/week07/04-fragment-pending.png" alt="碎片 big-1 Pending CardInsufficientMemory" loading="lazy">
+<p>碎片怎么形成：小 Pod 用 spread 摊到每张卡，每卡都剩一点，剩的加起来很多，单张却装不下大任务。集群利用率看着不高，大任务就是排不上，这是 GPU 集群最常见的假性资源不足。排查顺序：先 describe 看事件确认是 CardInsufficientMemory，再逐 Pod 查 allocated 拼每卡余量，和申请比单卡余量，不要看节点总量。还要顺带查算力、槽位、污点、配额，显存够但算力或槽位满了一样 Pending。</p>
+<p>解法验证：删掉钉在 mock-0 的 frag-0，mock-0 余量回到 24576，big-1 应自动调度。生产处理碎片的办法就是这几类：等小任务结束自然腾卡、驱逐或迁移小任务腾整卡、平时用 binpack 减少碎片产生、大任务调小 requests 或拆分、实在不行扩容。预防比事后腾挪便宜，所以推理集群常用 binpack 保整卡。</p>
+<h4>6. 排错插曲：删了 frag-0，big-1 还是 Pending</h4>
+<p>解法验证当场翻车：frag-0 删了，big-1 还是 Pending，事件仍是 CardInsufficientMemory。按排查顺序走：先怀疑调度锁，查节点 annotation 没有 mutex 锁，清锁也没用；再查 frag-1 的 allocated，确认在 mock-1 没钉错卡；事件时间是新的，调度器在持续重试不是僵尸事件；HAMi scheduler 和 mock plugin 都 Running。锁、分布、组件都正常，剩下的嫌疑只有 big-1 本身。cat big-1.yaml，一眼看到 gpumem 写的是 30000，不是实验设计的 20000。那是 Week 6 的 big-1 文件复制过来改名时漏改的数值，Week 6 故意申请 30000 超单卡，复制到这周就成了永远装不下的申请：单卡总共 24576，腾多空都装不下 30000。</p>
+<pre class="article-code">sed -i 's/gpumem: 30000/gpumem: 20000/' big-1.yaml
+kubectl delete pod big-1
+kubectl apply -f big-1.yaml
+kubectl get pods -w
+# big-1  1/1  Running</pre>
+<img src="assets/week07/05-big-running.png" alt="改 gpumem 20000 后 big-1 Running" loading="lazy">
+<p>改成 20000 重投，big-1 立刻 Running 落 mock-0，frag-1 那时 sleep 900 到期自己 Completed 了。教训很具体：复制 YAML 改参数，apply 前先 cat 一遍核数值，尤其是从上周实验复制的文件，旧数值带着旧实验的意图。排查链本身没白走，锁、分布、事件、组件逐项排除，最后落到申请本身，这个顺序以后处理 Pending 还要用。还有一个细节：事件里顺带看到 worker-02 磁盘 88%、ImageGC 释放失败的报警，和这次实验无关，但记下来待处理，节点磁盘满会引发 Pod 驱逐，不能当没看见。</p>
+<h4>7. 常用命令与判读速查</h4>
+<p>这周反复用的命令就五类，值得单独整理，因为以后查 GPU Pending 基本还是这一套。第一类看总量：kubectl describe node 看 Allocatable，确认 gpu/gpumem/gpucores 三个数和预期一致，不对先回 Week 5 查注册，不要在策略层纠缠。第二类看分布：逐 Pod grep allocated 拼每卡已用，这是 mock 环境唯一的单卡视图，生产有 DCGM 后换成指标查询，但思路一样，先有每卡余量表再谈调度。第三类看事件：kubectl describe pod 尾部 Events，FailedScheduling 后面跟的原因串要逐段读，0/3 nodes available 是结论，2/2 CardInsufficientMemory 是 worker-01 两张卡都不够，2 node unregistered 是 master 和 worker-02 没注册 GPU 不是故障，No preemption victims found 是抢占也救不了。事件读不懂就只能瞎改 YAML，读懂了排查范围立刻缩小一半。第四类释放锁：annotate pod bind-phase success 加删节点 mutex.lock annotation，顺序别反，先标记 Pod 绑定完成再删节点锁。第五类清理：delete pod 带名字，kubectl delete pods 不带名字会直接报错，Terminating 是优雅退出等待，默认 30 秒，卡超过一分钟再考虑 --force --grace-period=0，强删跳过容器清理，生产慎用。</p>
+<p>判读上有三个易错点。一是把 Allocatable 的 gpu 20 当成 20 张卡，它是槽位，2 张卡每卡 count 10，切片数上限不是卡数，槽位满了显存再多也调度不上。二是把节点 gpumem 总量当单卡容量，49152 是两卡之和，单卡 devmem 24576 才是单 Pod 申请的硬上限，Week 6 和这周各栽过一次相关判断。三是看到 Pending 就想改配额或重启调度器，Pending 只是状态不是原因，原因在事件里：配额拒绝 Pod 根本不存在，CardInsufficientMemory 是单卡余量，ExclusiveDeviceAllocateConflict 是 mutex 非空，BindingFailed 带 lock 是调度锁。先分类再动手，每类处理办法完全不同，乱改只会把现场弄脏。</p>
+<p>还有一个实验设计上的体会：每个实验先写预测再 apply。spread 预测 2+1、binpack 预测同卡、mutex-2 预测 Pending、碎片预测 Pending，四个预测都对上，说明理解的是机制不是碰运气。预测错了反而更有价值，说明模型有漏洞，当场修正。排错插曲里 big-1 不起来之所以能定位，就是因为预测它应该起来，不起来就是异常，顺着异常查到数值。没有预测的实验做完也不知道自己懂没懂。</p>
+<h4>8. 口头验收与生产对照</h4>
+<p>三题都过了。第一题 binpack 和 spread 各适合什么：binpack 塞满一张卡，适合小任务、开发测试，能腾整卡；spread 分散到不同卡，适合低延迟、多租户，减少互相影响；默认组合节点层 binpack、卡层 spread。第二题总量够但 Pending 怎么排查：看单卡余量，查显存、算力、槽位、污点、配额和调度事件；解决靠 binpack 预防、调小 requests、合并任务、迁移重建腾卡、扩容。第三题 mutex 与整卡：mutex 调度时只选完全空闲的卡，但之后别人还能上来；整卡占满整张卡，运行期间不共享；mutex 适合启动时要干净卡，整卡适合训练、大模型、强隔离。</p>
+<p>拼到生产多租户平台上，这周的策略层和前两周是叠起来的：Week 4 RBAC 管谁能操作，Week 6 ResourceQuota 管租户总量，Week 7 策略管 Pod 落哪张卡，Week 8 的 Kueue 再管什么时候放行排队。推理服务默认 spread 保延迟，批处理和开发环境 binpack 保利用率，基准测试和模型加载用 mutex 抢空卡，训练整卡。监控要盯每卡余量分布而不只是节点总量，碎片率可以定义为最大单卡余量占总余量的比例，比例太低就说明大任务要排队了。</p>
+<h4>9. 边界与下一步</h4>
+<p>边界说清：mock 只验证选卡记账和策略排序，allocated 记录、事件、Pending 原因都是真的调度逻辑；但它不证明真卡共享时的性能隔离，同卡三个 Pod 互相抢算力到什么程度、显存隔离是否严格、CUDA 上下文会不会互相影响，mock 都测不了，要上云 GPU 或真卡验。手动释放调度锁是 mock 专用动作，生产由 device plugin 自动完成。P1 GPU 健康检查与压力测试是本周的穿插项，这次没做，顺延，不写成已完成。清理删 frag-1 和 big-1，HAMi 与 mock 保留到 Week 8 做 Kueue 批作业排队：配额满时不拒绝而是挂起等待，释放后自动放行，正好和 Week 6 的拒绝、这周的 Pending 对照。</p>` },
+          en: { cat: "Kubernetes", title: "Week 7: Multi-Pod GPU Sharing — Binpack, Spread, Mutex, Fragmentation", html: `<p>Week 5 registered 2 virtual L4s on worker-01 with the HAMi mock (24576 MB VRAM, 100 compute, 10 slots per card; Allocatable gpu 20 / gpumem 49152 / gpucores 200) and verified single-Pod slice scheduling. Week 6 added the tenant layer: per-namespace GPU quotas, over-quota Forbidden at admission, quota-fine-but-no-card Pending at scheduling. Week 7 goes one layer down: when many Pods share the same cards, what rules pick the card? In production this decides utilization versus latency every day. Spread too thin and every card keeps a useless remainder while big jobs find no whole card; pack too tight and Pods on one card fight for compute and tail latency shakes. HAMi offers three policies: spread, binpack, and mutex. Four experiments run all three, then manufacture fragmentation Pending and fix it by hand. A copied-YAML mistake in the middle is included, because it resembles real operations more than the experiments do.</p>
+<h4>1. Two policy layers, opposite defaults</h4>
+<p>HAMi scheduling policy has a node layer and a card layer with different keys and opposite defaults. The node layer, hami.io/node-scheduler-policy, defaults to binpack: fill one machine before opening another. The card layer, hami.io/gpu-scheduler-policy, defaults to spread: distribute Pods across cards inside the node to reduce contention. Default combination: fill a node first, spread within it. My cluster has one GPU node, so this week is all card layer.</p>
+<p>Binpack and spread are scoring orders. The scheduler scores each candidate card by slot, compute, and memory utilization; binpack picks the highest score (fullest card), spread the lowest (emptiest). Both only choose among cards that fit; cards that cannot fit are removed in Filtering first. Mutex, added in 2.10, is different: it only accepts a completely empty card. One Pod on the card disqualifies it, however much headroom remains. Policy is set per Pod via annotation, overriding defaults without touching global config. Annotations are metadata for components like the scheduler, not runtime config; this week they carry the policy, the card pin, and HAMi's allocation record:</p>
+<pre class="article-code">kubectl get pod share-1 -o yaml | grep allocated
+# hami.io/vgpu-devices-allocated: GPU-mock-1,NVIDIA,8000,30:;</pre>
+<p>Node Allocatable shows totals only (49152), never per-card distribution. Distribution must be reconstructed Pod by Pod from allocated records. Fragmentation diagnosis depends on this.</p>
+<h4>2. Default spread: three small Pods</h4>
+<p>share-1/2/3 each request gpumem 8000 / gpucores 30 with no policy annotation. Prediction: spread gives a 2+1 split across the two cards. Apply one by one, releasing the scheduling lock after each placement (HAMi locks the node during card selection; production's device plugin releases it after real Allocate, the mock needs manual release or the next Pod waits out the 5-minute lock expiry). share-2/3 sat Pending until the lock was released, then started in turn.</p>
+<pre class="article-code">kubectl apply -f share.yaml
+kubectl annotate pod share-1 hami.io/bind-phase=success --overwrite
+kubectl annotate node k3s-worker-01 hami.io/mutex.lock-</pre>
+<p>Result: share-1 on GPU-mock-1, share-2 and share-3 on GPU-mock-0. A 2+1 split as predicted. Not strict round-robin, because spread picks the emptiest card by utilization score; ties break by the scheduler's own rule. Spread prevents pile-up, it does not promise exact alternation.</p>
+<img src="assets/week07/01-spread.png" alt="Default spread 2+1 distribution" loading="lazy">
+<p>Spread fits latency-sensitive and multi-tenant work: online inference keeps P99 stable by avoiding same-card compute fights, and tenants do not drag down card neighbors. The cost is remainders on every card and lower utilization, which the next experiment contrasts.</p>
+<h4>3. Binpack: three Pods fill one card</h4>
+<p>Delete the shares, create pack-1/2/3 with annotation hami.io/gpu-scheduler-policy: binpack. Prediction: all three on one card, 24000/24576 VRAM and 90/100 compute, the other card empty. Result: all on GPU-mock-1, nothing allocated on GPU-mock-0.</p>
+<img src="assets/week07/02-binpack.png" alt="Binpack packs three Pods on GPU-mock-1" loading="lazy">
+<p>Confirming one-full-one-empty means summing allocated records: three packs at 8000/30 on mock-1 leave 576 MB and 10 compute; no Pod records mock-0, so it is empty. There is no single command for per-card usage in the mock; totals come from the registration annotation, usage from allocated sums. Production uses DCGM metrics instead, covered later with Prometheus.</p>
+<p>Binpack fits dense small workloads and dev/test: small-model inference and batch fragments fill a few cards and free whole cards for big jobs. The cost is same-card contention, so latency-sensitive services avoid it. Policy choice is choosing a side between utilization and latency.</p>
+<h4>4. Mutex: empty cards only</h4>
+<p>Keep the packs running (mock-1 full, mock-0 empty). mutex-1 with policy mutex requests 8000 and lands on the empty GPU-mock-0 as predicted. mutex-2, also mutex, now faces two non-empty cards and stays Pending:</p>
+<pre class="article-code">Warning  FailedScheduling  hami-scheduler
+  0/3 nodes are available: 1 2/2 ExclusiveDeviceAllocateConflict, 2 node unregistered.</pre>
+<img src="assets/week07/03-mutex.png" alt="mutex-2 Pending ExclusiveDeviceAllocateConflict" loading="lazy">
+<p>Mock-0 still had 16576 MB free, plenty for 8000, and mutex refused anyway. That is the difference from binpack/spread: those are preferences among fitting cards, mutex is a hard condition. Mutex also differs from whole-card requests: it only guarantees an empty card at scheduling time, later ordinary Pods may still share it; a whole-card request occupies the card for the Pod's lifetime. Mutex suits jobs needing a clean card at startup, such as model loading or benchmarking; whole-card suits training, large-model inference, and strong isolation.</p>
+<h4>5. Fragmentation: total headroom enough, Pod Pending</h4>
+<p>Delete everything and build fragmentation deliberately. frag-0 and frag-1 each take 8000, pinned with nvidia.com/use-gpuuuid to GPU-mock-0 and GPU-mock-1 respectively. Pinning forces a specific card instead of letting the scheduler choose; production uses it for fault isolation or card-model binding, here it guarantees split remainders. Each card keeps 24576-8000=16576.</p>
+<p>big-1 requests gpumem 20000. Total headroom is 33152, apparently enough, but a Pod's VRAM cannot span cards: slicing splits one card among Pods, it does not stripe one Pod across cards. Per-card headroom 16576 is below 20000 on both cards, so big-1 stays Pending with 2/2 CardInsufficientMemory. Same event name as Week 6's 30000 request, different cause: Week 6 exceeded single-card capacity forever; here 20000 fits a card, just not the current remainders. The fixes differ completely.</p>
+<img src="assets/week07/04-fragment-pending.png" alt="Fragmentation big-1 Pending" loading="lazy">
+<p>Fragmentation forms when spread leaves a remainder on every card: summed headroom looks large, no single card fits a big job. Diagnosis: read the event, reconstruct per-card headroom from allocated records, compare against the request per card, never against node totals; also check compute, slots, taints, and quota. Fixes: wait for small jobs to end, evict or migrate small Pods to free a whole card, prevent with binpack, shrink or split the big request, or scale out. Prevention is cheaper than evacuation.</p>
+<h4>6. Troubleshooting: big-1 still Pending after freeing a card</h4>
+<p>The fix verification failed live: frag-0 deleted, big-1 still Pending with CardInsufficientMemory. Working the checklist: no mutex lock on the node, frag-1 confirmed on mock-1, events fresh, HAMi scheduler and mock plugin Running. Lock, distribution, and components were all fine, leaving the request itself. cat big-1.yaml showed gpumem 30000, not the designed 20000 — copied from Week 6's big-1, where 30000 deliberately exceeded one card. A 24576 card can never hold 30000, however empty.</p>
+<pre class="article-code">sed -i 's/gpumem: 30000/gpumem: 20000/' big-1.yaml
+kubectl delete pod big-1
+kubectl apply -f big-1.yaml
+kubectl get pods -w
+# big-1  1/1  Running</pre>
+<img src="assets/week07/05-big-running.png" alt="big-1 Running after fixing gpumem to 20000" loading="lazy">
+<p>At 20000 big-1 scheduled immediately onto mock-0. Lesson: after copying YAML and editing parameters, cat the file and verify values before apply, especially files copied from last week's experiment carrying last week's intent. The diagnostic order still earned its keep: lock, distribution, events, components, then the request itself. The event stream also showed worker-02 disk at 88% with ImageGC failing — unrelated, but noted for follow-up before it causes evictions.</p>
+<h4>7. Commands and reading events</h4>
+<p>Five command groups covered the week. Totals: describe node Allocatable. Distribution: grep allocated per Pod. Events: describe pod tail, reading the FailedScheduling reason segment by segment — 0/3 nodes available is the conclusion, 2/2 CardInsufficientMemory means both cards on worker-01 fall short, 2 node unregistered means master and worker-02 have no GPUs and is not a fault, No preemption victims means preemption cannot help. Lock release: annotate bind-phase success, then delete the node mutex.lock annotation. Cleanup: delete pod with names; Terminating is the 30-second graceful exit, force delete only when stuck.</p>
+<p>Three reading traps: gpu 20 in Allocatable is slots (2 cards x count 10), not 20 cards; gpumem 49152 is the two-card total, single-card devmem 24576 caps one Pod; Pending is a state, not a cause — quota rejection means the Pod does not exist, CardInsufficientMemory means per-card headroom, ExclusiveDeviceAllocateConflict means mutex non-empty, BindingFailed with lock means the scheduling lock. Classify first, then act.</p>
+<p>Each experiment stated a prediction before apply: 2+1 spread, same-card binpack, mutex-2 Pending, fragmentation Pending. All four matched, which tests understanding of the mechanism rather than luck. The troubleshooting episode was only diagnosable because big-1 was predicted to schedule; the mismatch was the signal.</p>
+<h4>8. Oral check and production mapping</h4>
+<p>All three questions passed. Binpack packs one card for small jobs and dev/test, freeing whole cards; spread distributes for low latency and multi-tenancy; defaults are node binpack plus card spread. Total-enough-but-Pending diagnosis checks per-card headroom across VRAM, compute, slots, taints, quota, and events; fixes are binpack prevention, smaller requests, merging tasks, migration, scale-out. Mutex picks an empty card at scheduling but allows later sharing; whole-card excludes others for the Pod's lifetime.</p>
+<p>In a production multi-tenant platform the layers stack: RBAC for who may operate (Week 4), ResourceQuota for tenant totals (Week 6), policy for which card (Week 7), Kueue for when queued jobs are admitted (Week 8). Inference defaults to spread, batch and dev to binpack, benchmarking to mutex, training to whole cards. Monitoring should track per-card headroom distribution, not just node totals; a fragmentation ratio of largest per-card headroom over total headroom warns when big jobs will queue.</p>
+<h4>9. Boundary and next</h4>
+<p>The mock verifies card-selection accounting and policy ordering; allocated records, events, and Pending reasons are real scheduling logic. It does not prove performance isolation on real cards: same-card compute contention, VRAM isolation strictness, and CUDA context interference need a real or cloud GPU. Manual lock release is mock-only. The P1 GPU health-check and stress-test supplement was not done this week and is deferred, not claimed. Cleanup deletes frag-1 and big-1; HAMi and the mock stay for Week 8 Kueue queueing, where full quota suspends jobs instead of rejecting them.</p>` }
         }
+
       ];
 
       let currentLang = "zh";
