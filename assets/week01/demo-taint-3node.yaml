@@ -1,0 +1,52 @@
+# 策略 3 演示：taints + tolerations（3 节点版）
+# 前置：k3s-worker-02 已贴 workload=batch 并加污点 dedicated=batch:NoSchedule
+# 两个 Pod 都用 nodeSelector 指向 workload=batch（只有 worker-02 符合），区别只在容忍：
+# - taint-blocked：没有 toleration，预期 Pending（被 worker-02 的污点挡住，
+#   另外两个节点又不匹配 selector，所以无处可去）
+# - taint-allowed：带了 toleration，预期 Running 且落在 k3s-worker-02
+# 注意：单节点版 demo-taint.yaml 的 selector 是 workload=general，
+#       在 3 节点上会直接落到没污点的 worker-01，演示不出 Pending，不要用那份。
+# 用法：kubectl apply -f demo-taint-3node.yaml
+# 清理：kubectl delete -f demo-taint-3node.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: taint-blocked
+  namespace: dev
+spec:
+  nodeSelector:
+    workload: batch
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: taint-allowed
+  namespace: dev
+spec:
+  nodeSelector:
+    workload: batch
+  tolerations:
+  - key: dedicated
+    operator: Equal
+    value: batch
+    effect: NoSchedule
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 128Mi

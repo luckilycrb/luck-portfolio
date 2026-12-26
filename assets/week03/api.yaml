@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: portal-data
+  namespace: week03
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal-api
+  namespace: week03
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: portal-api}
+  template:
+    metadata:
+      labels: {app: portal-api}
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.36
+          command: ["sh", "-c", "mkdir -p /data/www && echo portal-api-ok > /data/www/index.html && httpd -f -p 5678 -h /data/www"]
+          ports:
+            - containerPort: 5678
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: portal-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal-api
+  namespace: week03
+spec:
+  selector: {app: portal-api}
+  ports:
+    - port: 80
+      targetPort: 5678

@@ -1,0 +1,97 @@
+# 第 1 周｜多租户调度沙箱 — 3 节点版（2026-12-13 为今晚 20:00 实验准备）
+# 前置：k3s-worker-01 已贴 workload=general，k3s-worker-02 已贴 workload=batch
+#       并加污点 dedicated=batch:NoSchedule（命令见 README-3node.md）
+# 用法：kubectl apply -f tenant-quota-3node.yaml
+# 预期：dev 里 3 个 Pod 全部 Running，且都落在 k3s-worker-01
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: tenant-quota
+  namespace: dev
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "4"
+    limits.memory: 4Gi
+    pods: "10"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: dev
+spec:
+  limits:
+  - type: Container
+    defaultRequest:
+      cpu: 100m
+      memory: 64Mi
+    default:
+      cpu: 500m
+      memory: 256Mi
+---
+# 策略 1：nodeSelector
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: placement-test
+  namespace: dev
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: placement-test
+  template:
+    metadata:
+      labels:
+        app: placement-test
+    spec:
+      nodeSelector:
+        workload: general
+      containers:
+      - name: pause
+        image: registry.k8s.io/pause:3.10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 128Mi
+---
+# 策略 2：nodeAffinity（与 nodeSelector 同义，走亲和性调度路径）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: placement-affinity
+  namespace: dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: placement-affinity
+  template:
+    metadata:
+      labels:
+        app: placement-affinity
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: workload
+                operator: In
+                values:
+                - general
+      containers:
+      - name: pause
+        image: registry.k8s.io/pause:3.10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 300m
+            memory: 128Mi

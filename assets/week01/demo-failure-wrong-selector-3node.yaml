@@ -1,0 +1,26 @@
+# 失败演示 1：nodeSelector 指了一个不存在的标签值 → Pending（3 节点版）
+# 3 个节点上都没有 workload=does-not-exist，所以这个 Pod 一直 Pending，
+# 事件里是 selector 不匹配，和 taint 挡住是两种不同的 Pending 原因。
+# 注意：单节点版用 workload=batch 当错误 selector，3 节点上 batch 是真实存在的
+#       标签（worker-02），不能再用那个值。
+# 用法：kubectl apply -f demo-failure-wrong-selector-3node.yaml
+# 查看：kubectl describe pod wrong-selector -n dev
+# 清理：kubectl delete -f demo-failure-wrong-selector-3node.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: wrong-selector
+  namespace: dev
+spec:
+  nodeSelector:
+    workload: does-not-exist
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 128Mi

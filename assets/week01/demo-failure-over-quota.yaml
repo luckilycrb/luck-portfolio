@@ -1,0 +1,22 @@
+# 失败演示 2：超 Quota 建 Pod（与单节点版相同，配额数字一致）
+# dev 的 ResourceQuota 只允许 requests.cpu=2，而这个 Pod 一个就要 requests.cpu=3，
+# 所以 kubectl apply 会直接被拒绝（Forbidden / exceeded quota），Pod 根本建不出来。
+# 这和失败演示 1 的 Pending 是两种不同的拒绝方式，复盘时要分清。
+# 用法：kubectl apply -f demo-failure-over-quota.yaml
+# 预期：Error from server (Forbidden): ... exceeded quota: tenant-quota, requested: requests.cpu=3 ...
+apiVersion: v1
+kind: Pod
+metadata:
+  name: over-quota
+  namespace: dev
+spec:
+  containers:
+  - name: pause
+    image: registry.k8s.io/pause:3.10
+    resources:
+      requests:
+        cpu: "3"
+        memory: 3Gi
+      limits:
+        cpu: "3"
+        memory: 3Gi

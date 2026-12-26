@@ -916,6 +916,12 @@
       overflow-x: auto;
     }
 
+
+    .article-files { border-top: 1px solid var(--border); padding-top: 18px; }
+    .article-files h4 { margin-top: 0; }
+    .article-file-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 0.85rem; }
+    .article-file-row a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; margin-left: 14px; white-space: nowrap; }
+
     /* Footer */
     .footer {
       padding: 56px 0 64px;
@@ -1759,6 +1765,7 @@ document.getElementById("gate-in").focus();})();
       const articles = [
         {
           date: "2026.12.13",
+          files: ["assets/week01/tenant-quota-3node.yaml", "assets/week01/demo-taint-3node.yaml", "assets/week01/demo-failure-wrong-selector-3node.yaml", "assets/week01/demo-failure-over-quota.yaml"],
           zh: { cat: "Kubernetes", title: "Week 1：3 节点 K3s 多租户调度实战", html: `<p>16 周 GPU 运维 + 云原生计划的第一周。目标不是装个集群玩，而是把多租户调度这件事做透：多个团队共用一套集群时，怎么保证 A 团队的任务不落到 B 团队的节点上、资源不被单个租户吃光。环境是自己的 3 节点 K3s 集群：1 master + 2 worker，v1.37.3+k3s1，Ubuntu 22.04.5。</p>
             <h4>1. 标签与节点选择</h4>
             <p>先给 worker 打标签，用 nodeSelector 做放置测试，验证 Pod 确实落到指定节点；再故意写错 selector，看 Pod 卡在 Pending、describe 里 FailedScheduling 事件怎么写。调度失败长什么样，要亲眼见过。</p>
@@ -1802,6 +1809,7 @@ kubectl describe pod wrong-selector -n week01 | grep -A3 Events</pre>
         },
         {
           date: "2026.12.15",
+          files: ["assets/week02/web.yaml"],
           zh: { cat: "Kubernetes", title: "Week 2：故障自愈 Web 服务——探针、PDB、HPA 与滚动回滚", html: `<p>16 周计划第二周，主题是可用性：在自己的 3 节点 K3s 集群（v1.37.3+k3s1）上部署一个 3 副本 nginx:1.26 服务，配 readiness/liveness 探针、PDB 和 HPA，再亲手把它弄坏、看它自己恢复。这次 YAML 不是直接 apply 了事，我先读懂每个字段，自己改了一个参数：readinessProbe 的 periodSeconds 从 5 改成 3，探针检查更勤，Pod 更快进入 Ready。replicas 没动，它和 PDB、HPA 的下限是配套验收的。</p>
             <h4>1. 删 Pod 自愈</h4>
             <p>3 个副本分布在三个节点上。手动删掉一个 Pod，2 秒内新 Pod 就被创建出来，7 秒 Running，副本数回到 3。自愈不是 Pod 自己复活，是 ReplicaSet 一直盯着期望副本数，少了就补。</p>
@@ -1829,6 +1837,7 @@ kubectl rollout undo deploy/web -n week02</pre>
         }        ,
         {
           date: "2026.12.19",
+          files: ["assets/week03/api.yaml", "assets/week03/ingress.yaml"],
           zh: { cat: "Kubernetes", title: "Week 3：存储、网络与 Ingress——PVC 绑不上那一夜", html: `<p>16 周计划第三周，主题是存储、网络和入口治理。项目是一个内部 AI 模型服务门户的 mock：不跑真模型，用 busybox httpd 在 5678 端口返回 portal-api-ok，把链路打通——PVC 持久化、Service 加 DNS 服务发现、Traefik Ingress 按 Host 路由。环境还是自己的 3 节点 K3s（v1.37.3+k3s1，1 master + 2 worker，Ubuntu 22.04.5）。这一周概念我提前问透了：PV 是实际存储，PVC 是申请单，ConfigMap 挂配置文件，hostPath 挂宿主机目录。但真动手那晚，第一个坑就不是概念，是 PVC 死活绑不上。</p>
             <h4>1. 配置长什么样</h4>
             <p>api.yaml 三个资源：PVC portal-data 申请 1Gi、ReadWriteOnce；Deployment portal-api 1 副本，strategy 用 Recreate，因为 RWO 卷同一时间只能被一个 Pod 挂，滚动更新新旧 Pod 抢卷会卡住，先删旧的再建新的；容器启动时把 portal-api-ok 写进 /data/www/index.html，httpd 服务这个目录，PVC 挂在 /data。Service portal-api 是 ClusterIP，80 转到容器 5678。ingress.yaml 一条规则：host portal.local，路径 / 转发到 Service 的 80 端口，ingressClassName 是 K3s 自带的 traefik。</p>
@@ -1891,6 +1900,7 @@ kubectl exec -n week03 deploy/portal-api -- cat /data/test.txt
         }        ,
         {
           date: "2026.12.19",
+          files: ["assets/week04/tenant.yaml", "assets/week04/app.yaml"],
           zh: { cat: "Kubernetes", title: "Week 4：租户治理——配额、RBAC 与节点维护", html: `<p>16 周计划第四周，主题是租户治理。企业内部 K8s 平台要回答三个问题：一个租户能用多少资源、能操作什么、节点要维护时业务怎么不断。这一周在自己的 3 节点 K3s 上把三件事各做一遍：ResourceQuota 限总量、RBAC 给最小权限、cordon 加 drain 做节点维护，PDB 保护可用副本。项目还是门户 mock：nginx 3 副本，跑在 week04-tenant 命名空间。</p>
             <h4>1. 配额：租户能用多少</h4>
             <p>tenant.yaml 建命名空间的同时建 ResourceQuota：requests.cpu 上限我自己改成 2，requests.memory 1Gi，limits.cpu 2、limits.memory 2Gi，pods 上限 3。app.yaml 的 Deployment 是 3 副本，每 Pod requests 100m CPU、64Mi 内存。apply 完看配额占用，Used 应该是 cpu 300m、memory 192Mi、pods 3/3，正好把 Pod 数占满。</p>
@@ -1932,6 +1942,7 @@ kubectl get nodes</pre>
         },
         {
           date: "2026.12.24",
+          files: ["assets/week05/gpu-test.yaml"],
           zh: { cat: "Kubernetes", title: "Week 5：HAMi GPU 切片调度——mock 注册与选卡", html: `<h4>HAMi 是什么</h4><p>HAMi（Heterogeneous AI Computing Virtualization Middleware，异构 AI 计算虚拟化中间件）是 CNCF 项目（2024 年进入 Sandbox，2026 年升为 Incubating），给 Kubernetes 做 GPU 等异构设备的虚拟化与共享调度。K8s 原生只能整卡分配，一张卡给一个 Pod，小任务占着整卡显存也用不满；HAMi 把一张物理 GPU 按显存和算力切成多份，多个 Pod 共享同一张卡，各自申请多少显存、多少算力百分比。它由四部分组成：MutatingWebhook 拦截 GPU Pod 并转调度、Scheduler Extender 按每张卡的显存/算力余量选卡、Device Plugin 把 GPU 注册成节点资源并完成分配、HAMi-Core 在容器内拦截 CUDA 调用执行显存/算力限制。</p><p>16 周计划第五周，进入 GPU 调度。我的 3 节点 K3s 是虚拟机，没有真 GPU，这周用 HAMi 2.11.0 自带的 mock-device-plugin 给 worker-01 注册虚拟 GPU，验证 HAMi 按显存和算力切分选卡的完整链路。先说清边界：mock 只验证调度、配额账和准入，证明不了 CUDA 执行、显存隔离、算力隔离和性能。</p>
             <img src="assets/week05/00-hami-architecture.png" alt="HAMi GPU 虚拟化与调度架构图" loading="lazy">
             <p>架构图先看全貌：用户提交 GPU Pod，MutatingWebhook 设置 schedulerName，Scheduler Extender 按显存/算力余量选节点与卡，Device Plugin 注册 vGPU 资源并在分配时注入设备，HAMi-Core 在容器内执行限制。图中 gpumem 16Gi、gpucores 4 是示意值，我实操申请的是 8000MB 和 30%。</p>
@@ -2037,7 +2048,17 @@ kubectl annotate node k3s-worker-01 hami.io/mutex.lock-</pre>
         articleDate.textContent = post.date;
         articleCat.textContent = localized.cat;
         articleTitle.textContent = localized.title;
-        articleBody.innerHTML = localized.html;
+        let filesHtml = "";
+        if (post.files && post.files.length) {
+          const heading = currentLang === "zh" ? "本篇 YAML 文件" : "YAML files";
+          const view = currentLang === "zh" ? "查看" : "View";
+          const download = currentLang === "zh" ? "下载" : "Download";
+          filesHtml = `<div class="article-files"><h4>${heading}</h4>` + post.files.map((f) => {
+            const name = f.split("/").pop();
+            return `<div class="article-file-row"><span>${name}</span><span><a href="${f}" target="_blank" rel="noopener">${view}</a><a href="${f}" download="${name}">${download}</a></span></div>`;
+          }).join("") + "</div>";
+        }
+        articleBody.innerHTML = localized.html + filesHtml;
       }
 
       function openArticle(index) {
